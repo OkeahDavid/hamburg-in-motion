@@ -34,7 +34,7 @@ The checked-in derived files make builds deterministic. The latest source URLs, 
 
 ## Historical DB archive
 
-`db-archive.json` is a derivative of [piebro/deutsche-bahn-data](https://huggingface.co/datasets/piebro/deutsche-bahn-data), CC BY 4.0, attribution **Deutsche Bahn / Piet Brömmel**. November 2026, seven selected station IDs; source checksum, exact dates and exclusions are embedded in metadata. The published file stores additive departure aggregates (date, planned hour, archive line label, record count, cancellations, reported non-cancelled, fewer than three minutes late, sum of nonnegative reported lateness), plus per-line precomputed ridge-model estimates and chronological validation metrics. It does not contain raw nationwide records. See README for the limits of reported times and incomplete coverage.
+`db-archive.json` is a derivative of [piebro/deutsche-bahn-data](https://huggingface.co/datasets/piebro/deutsche-bahn-data), CC BY 4.0, attribution **Deutsche Bahn / Piet Brömmel**. November 2026, seven selected station IDs; source checksum, exact dates and exclusions are embedded in metadata. The published file stores additive departure aggregates (date, planned hour, archive line label, record count, cancellations, reported non-cancelled, fewer than three minutes late, sum of nonnegative reported lateness), plus per-line precomputed ridge-model estimates and chronological validation metrics. It does not contain raw nationwide records. See [data sources and methodology](../../docs/data.md#historical-db-archive-no-credentials) for the limits of reported times and incomplete coverage.
 
 ```bash
 python -m pip install pyarrow numpy
