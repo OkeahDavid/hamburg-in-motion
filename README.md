@@ -94,4 +94,6 @@ curl -s http://localhost:3000/mcp -H 'Content-Type: application/json' \
 - Validate a model on real out-of-sample observations.
 - Add authentication, rate limiting, monitoring and a production ingestion schedule before public deployment.
 
-No license has been selected yet. Review usage terms and choose a code license before accepting contributions or distributing modified versions.
+## License
+
+The project's original source code is licensed under the [MIT License](LICENSE), with the same copyright attribution as the author's other open-source projects. Third-party dependencies and transport data retain their respective licenses and provider usage terms. The MIT license does not grant rights to use, retain or redistribute third-party transport data.
