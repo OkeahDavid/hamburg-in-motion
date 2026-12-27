@@ -6,9 +6,10 @@ An independent public transport observatory for Hamburg, Germany, combining a ra
 
 ## Quick start
 
-Requirements: Node.js 22+ and npm. No production dependencies or API credentials are required.
+Requirements: Node.js 22+ and npm. Install the locked Node dependencies first. The demo modules do not need API credentials.
 
 ```bash
+npm ci
 npm run dev
 ```
 
@@ -28,7 +29,7 @@ npm start
 | Network map | Interactive canvas with simulated vehicle markers and on-demand HVV departures |
 | Delay prediction | Ridge regression with chronological 80/20 split and baseline MAE |
 | Reachability | Dijkstra shortest-path graph with estimated journey/wait/transfer times |
-| MCP | Stateless JSON-RPC endpoint with five read-only tools |
+| MCP | Official TypeScript MCP SDK over Streamable HTTP, with five read-only tools |
 
 ## Data and APIs
 
@@ -59,31 +60,38 @@ flowchart LR
   Core --> Routing
 ```
 
-The dependency-free worker exports a Fetch API handler. The Node development server wraps it with a local HTTP server; the same handler can be deployed as a compatible Worker. Browser CSV imports remain in memory; MCP analytics always use the bundled demo records.
+The TypeScript backend exports a Fetch API handler. A small Node HTTP adapter serves the static frontend and the API locally. The MCP server uses the official Model Context Protocol TypeScript SDK and shares validated, read-only tools with the REST API. Browser CSV imports remain in memory; MCP analytics always use the bundled demo records.
 
 ## Endpoints
 
 - `GET /` — Dashboard
 - `GET /api/departures?station=Bergedorf` — live on-demand departure lookup
 - `POST /api/tool` — call a read-only tool for the dashboard
-- `POST /mcp` — MCP JSON-RPC
+- `GET /api/health` — health and live-provider availability
+- `/mcp` — stateless Streamable HTTP MCP endpoint (modern and legacy protocol clients)
 
-Example:
+Connect a compatible remote MCP client to `http://localhost:3000/mcp` over Streamable HTTP. The server supports modern protocol discovery and legacy initialization via the SDK. No API credentials are needed for demo tools.
+
+Example REST request:
 
 ```bash
-curl -s http://localhost:3000/mcp -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+curl -s http://localhost:3000/api/tool -H 'Content-Type: application/json' \
+  -d '{"name":"get_network_stats","arguments":{}}'
 ```
+
+The five MCP tools are `get_network_stats`, `get_line_reliability`, `predict_delay`, `get_reachable_stations` and `get_station_departures`. Test both protocol eras using the official client with `npm test`.
 
 ## Project layout
 
-- `src/core.js`: selected network graph, sample generator, analytics and regression
-- `src/app.js`: interactive frontend
-- `src/index.html`, `src/style.css`: markup and styling
-- `src/server.js`: API and MCP handlers
-- `build.mjs`: dependency-free Worker bundle
-- `server.mjs`: local HTTP development server
-- `test.mjs`: deterministic API, routing, prediction and live adapter checks
+- `src/core.ts`: typed network graph, sample generator, analytics and regression
+- `src/app.js`, `src/index.html`, `src/style.css`: browser dashboard
+- `src/services/hvv.ts`: validated live provider adapter with short-lived in-memory cache
+- `src/server.ts`: REST and MCP request routing
+- `src/node-server.ts`: Node HTTP development server
+- `mcp/server.ts`: official SDK server and registered tools
+- `mcp/tools.ts`: validated input schemas and shared tool implementations
+- `build.mjs`: esbuild frontend and Node bundles
+- `test.mjs`: deterministic API, routing, prediction, MCP protocol and mocked live adapter checks
 
 ## Roadmap
 
@@ -92,7 +100,7 @@ curl -s http://localhost:3000/mcp -H 'Content-Type: application/json' \
 - Import authoritative GTFS schedules and improve routing.
 - Add true vehicle positions if available from an authorized source.
 - Validate a model on real out-of-sample observations.
-- Add authentication, rate limiting, monitoring and a production ingestion schedule before public deployment.
+- Add authentication, rate limiting, monitoring and a production ingestion schedule before collecting or serving actual transport observations at scale.
 
 ## License
 

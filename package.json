@@ -1,16 +1,28 @@
 {
   "name": "hamburg-in-motion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "private": true,
   "scripts": {
     "build": "node build.mjs",
-    "start": "node server.mjs",
-    "dev": "node build.mjs && node server.mjs",
-    "test": "node build.mjs && node test.mjs"
+    "start": "node dist/server/start.js",
+    "dev": "npm run build && npm start",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && npm run build && node --test test.mjs"
   },
   "description": "Hamburg transit observatory with analytics, live departure lookup, prediction, reachability and MCP.",
   "engines": {
     "node": ">=22"
-  }
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "license": "MIT"
 }
