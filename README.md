@@ -39,7 +39,7 @@ npm start
 
 ## Data and APIs
 
-The project bundles compact, reproducible derivative rail datasets. No unofficial live endpoint or credential-dependent service is used. Data is published as reproducible release snapshots. A scheduled GitHub Actions workflow checks for new source releases on Mondays and Thursdays, imports and validates changed datasets, and commits only actual changes to trigger the connected Netlify deployment. The DB and HVV source checks run independently; transient catalogue failures are retried, and the last good data is kept for any failed source while validated changes from the other may still be deployed. The map uses the free public OpenFreeMap basemap (OpenStreetMap / OpenMapTiles) in the browser. If WebGL or the vector basemap is unavailable, Leaflet renders standard OpenStreetMap raster tiles following the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). If neither basemap is available, offline published rail shapes remain available.
+The project bundles compact, reproducible derivative rail datasets. No unofficial live endpoint or credential-dependent service is used. Data is published as reproducible release snapshots. A scheduled GitHub Actions workflow checks for new source releases on Mondays and Thursdays, imports and validates changed datasets, and commits only actual changes to trigger the connected Netlify deployment. The DB and HVV source checks run independently; Hamburg catalogue timeouts fall back to the official GovData harvest of the same original datasets, transient archive catalogue failures are retried, and the last good data is kept for any failed source while validated changes from the other may still be deployed. The map uses the free public OpenFreeMap basemap (OpenStreetMap / OpenMapTiles) in the browser. If WebGL or the vector basemap is unavailable, Leaflet renders standard OpenStreetMap raster tiles following the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). If neither basemap is available, offline published rail shapes remain available.
 
 - [HVV rail/bus/ferry timetable snapshot, December 2026–December 2027](https://suche.transparenz.hamburg.de/dataset/hvv-fahrplandaten-gtfs-dezember-2026-bis-dezember-2027), published 22 December 2026. **Attribution: Hamburger Verkehrsverbund GmbH.** The app extracts S-Bahn and U-Bahn only (grouped rail stations, published line labels and trip templates; see the app and data metadata for current counts). Validity: 22 December 2026–11 December 2027.
 - [HVV passenger counts 2025](https://suche.transparenz.hamburg.de/dataset/hvv-fahrgastzahlen-2025), published 2 June 2026. **Attribution: Freie und Hansestadt Hamburg.** The app extracts the rail spreadsheets, sums directions and combines the two U3 Barmbek rows per source. Counts are extrapolated average Monday–Friday daily boardings and alightings; S2 is based on the period through August 2025. These are not unique people or current crowding.
@@ -55,7 +55,7 @@ The departure board respects GTFS calendar exceptions and after-midnight service
 ```bash
 pip install -r scripts/requirements.txt
 python scripts/refresh_data.py --check-only
-python scripts/refresh_data.py --source hvv
+python scripts/refresh_data.py --source hvv # automatic Hamburg/GovData catalogue selection
 python scripts/refresh_data.py --source db
 npm test
 ```

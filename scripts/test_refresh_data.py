@@ -1,5 +1,5 @@
 import unittest
-from refresh_data import choose_gtfs, choose_ridership, archive_files, month_summary
+from refresh_data import choose_gtfs, choose_ridership, archive_files, month_summary, mirror_package
 
 def package(name,title,published,start,end,license='dl-de-by-2.0'):
     return {'name':name,'title':title,'author':'Hamburger Verkehrsverbund GmbH','license_id':license,'metadata_modified':published,'extras':[{'key':k,'value':v} for k,v in {'latestVersion':'true','publishing_date':published,'temporal_coverage_from':start,'temporal_coverage_to':end}.items()]}
@@ -16,6 +16,14 @@ class RefreshTests(unittest.TestCase):
         p=package('hvv-fahrgastzahlen-2025','hvv Fahrgastzahlen 2025','2026-06-02','','')
         q=package('hvv-fahrgastzahlen-2026','hvv Fahrgastzahlen 2026','2027-06-02','','')
         self.assertEqual(choose_ridership([q,p],'2026-12-27'),(2025,p))
+    def test_govdata_mirror_requires_original_hamburg_license(self):
+        p={'name':'harvested-copy','title':'hvv Fahrplandaten (GTFS)','resources':[{'license':'http://dcat-ap.de/def/licenses/dl-by-de/2.0','distribution_ref':'http://suche.transparenz.hamburg.de/dataset/123a/resource/456b','format':'http://publications.europa.eu/resource/authority/file-type/ZIP'}],'extras':[{'key':k,'value':v} for k,v in {'metadata_harvested_portal':'http://suche.transparenz.hamburg.de/','publisher_name':'Hamburger Verkehrsverbund GmbH','documentation':'["http://suche.transparenz.hamburg.de/dataset/hvv-fahrplandaten-gtfs-current"]','issued':'2026-12-22T00:00:00','temporal_start':'2026-12-22','temporal_end':'2027-12-11'}.items()]}
+        converted=mirror_package(p)
+        self.assertEqual(converted['name'],'hvv-fahrplandaten-gtfs-current')
+        self.assertEqual(converted['resources'][0]['id'],'456b')
+        self.assertEqual(choose_gtfs([converted],'2026-12-27'),converted)
+        p['resources'][0]['license']='closed'
+        self.assertIsNone(mirror_package(p))
     def test_archive_ignores_incomplete_month_and_unknown_hash(self):
         valid={'path':'monthly_processed_data/data-2026-11.parquet','lfs':{'oid':'a'*64}}
         future={'path':'monthly_processed_data/data-2026-12.parquet','lfs':{'oid':'b'*64}}

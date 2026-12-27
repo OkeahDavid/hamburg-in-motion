@@ -24,6 +24,7 @@ import import_rail_shapes as shapes
 
 OUT = Path(__file__).resolve().parents[1] / 'src/data'
 CKAN = 'https://suche.transparenz.hamburg.de'
+GOVDATA = 'https://ckan.govdata.de'
 HF = 'https://huggingface.co'
 HF_REPO = '/datasets/piebro/deutsche-bahn-data'
 HF_PATH = 'monthly_processed_data'
@@ -32,14 +33,14 @@ DL_LICENSE = 'dl-de-by-2.0'
 
 def load(p): return json.loads(p.read_text(encoding='utf-8'))
 def dump(p, value): p.write_text(json.dumps(value,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
-def get_json(url):
-    for attempt in range(3):
+def get_json(url, attempts=3):
+    for attempt in range(attempts):
         try:
             with urllib.request.urlopen(urllib.request.Request(url,headers=HEADERS),timeout=15) as response:
                 return json.load(response)
         except (urllib.error.URLError, TimeoutError) as error:
-            if attempt==2 or isinstance(error,urllib.error.HTTPError) and error.code<500: raise
-            print(f"Catalogue unavailable ({urllib.parse.urlsplit(url).netloc}); retry {attempt+1}/2",flush=True)
+            if attempt==attempts-1 or isinstance(error,urllib.error.HTTPError) and error.code<500: raise
+            print(f"Catalogue unavailable ({urllib.parse.urlsplit(url).netloc}); retry {attempt+1}/{attempts-1}",flush=True)
             time.sleep(3*(attempt+1))
 def download(url, dest, size=None, sha=None):
     if dest.exists() and (size is None or dest.stat().st_size==size) and (sha is None or hvv.digest(dest)==sha):
@@ -56,11 +57,45 @@ def download(url, dest, size=None, sha=None):
     return dest
 
 def extras(p): return {r['key']:r['value'] for r in p.get('extras',[])}
-def catalogue(q):
+def catalogue(q, attempts=3):
     url=CKAN+'/api/3/action/package_search?'+urllib.parse.urlencode({'q':q,'rows':50,'sort':'metadata_modified desc'})
-    result=get_json(url)
+    result=get_json(url,attempts)
     if not result.get('success'): raise ValueError('Hamburg catalogue lookup failed')
     return result['result']['results']
+def mirror_package(p):
+    # GovData harvests the original Hamburg DCAT metadata. Accept only the
+    # Hamburg harvest, official publisher, original link and verified license.
+    e=extras(p); resources=p.get('resources',[])
+    if e.get('metadata_harvested_portal')!='http://suche.transparenz.hamburg.de/' or e.get('publisher_name')!='Hamburger Verkehrsverbund GmbH' or not resources:
+        return None
+    if any(r.get('license') not in ('http://dcat-ap.de/def/licenses/dl-by-de/2.0','https://dcat-ap.de/def/licenses/dl-by-de/2.0','http://www.govdata.de/dl-de/by-2-0') for r in resources):return None
+    urls=json.loads(e.get('documentation','[]'))
+    official_url=next((u for u in urls if urllib.parse.urlsplit(u).netloc=='suche.transparenz.hamburg.de' and urllib.parse.urlsplit(u).path.startswith('/dataset/')),None)
+    if not official_url:return None
+    name=urllib.parse.urlsplit(official_url).path.rsplit('/',1)[-1]
+    converted=[]
+    for r in resources:
+        ref=urllib.parse.urlsplit(r.get('distribution_ref','')).path
+        if not re.fullmatch(r'/dataset/[0-9a-f-]+/resource/[0-9a-f-]+',ref):return None
+        converted.append({**r,'id':ref.rsplit('/',1)[-1],'format':r.get('format','').rsplit('/',1)[-1]})
+    return {**p,'name':name,'author':'Hamburger Verkehrsverbund GmbH','license_id':DL_LICENSE,'metadata_modified':e.get('modified') or p.get('metadata_modified') or e.get('issued',''),'mirror':True,'resources':converted,'extras':[{'key':k,'value':v} for k,v in {'latestVersion':'true','publishing_date':e.get('issued',''),'temporal_coverage_from':e.get('temporal_start',''),'temporal_coverage_to':e.get('temporal_end','')}.items()]}
+
+def govdata_catalogue(kind,today):
+    q='title:"hvv Fahrplandaten (GTFS)" AND title:'+today[:4] if kind=='gtfs' else 'title:"hvv Fahrgastzahlen"'
+    url=GOVDATA+'/api/3/action/package_search?'+urllib.parse.urlencode({'q':q,'rows':100})
+    results=get_json(url)
+    if not results.get('success'):raise ValueError('GovData catalogue lookup failed')
+    return [p for raw in results['result']['results'] if (p:=mirror_package(raw))]
+def hvv_catalogues(today,mode):
+    if mode!='govdata':
+        try:
+            return catalogue('title:"Fahrplandaten (GTFS)"',attempts=1),catalogue('title:fahrgastzahlen',attempts=1)
+        except (urllib.error.URLError,TimeoutError) as error:
+            if isinstance(error,urllib.error.HTTPError) and error.code<500:raise
+            if mode=='hamburg':raise
+            print('Hamburg catalogue unreachable; checking official GovData harvest instead',flush=True)
+    return govdata_catalogue('gtfs',today),govdata_catalogue('ridership',today)
+
 def official(p):
     return p.get('author')=='Hamburger Verkehrsverbund GmbH' and p.get('license_id')==DL_LICENSE and extras(p).get('latestVersion')=='true'
 def published(p): return extras(p).get('publishing_date','')[:10]
@@ -98,12 +133,13 @@ def main(args):
     months[latest['metadata']['month']]=month_summary(latest)
     gnew=newrider=False;gtfs=gr=rider=None;missing=[];files={}
     if args.source in ("all","hvv"):
-        gtfs=choose_gtfs(catalogue('title:"Fahrplandaten (GTFS)"'),today)
-        rider_year,rider=choose_ridership(catalogue('title:fahrgastzahlen'),today)
+        gtfs_items,rider_items=hvv_catalogues(today,args.catalogue)
+        gtfs=choose_gtfs(gtfs_items,today)
+        rider_year,rider=choose_ridership(rider_items,today)
         gnew=source_url(gtfs)!=network['url']
         # CKAN's GTFS resource "hash" is sometimes just its byte length.
         gr=resource(gtfs,'ZIP')
-        gnew=gnew or (network.get('resourceId') is not None and network['resourceId']!=gr['id']) or (network.get("resourceModified") is not None and network["resourceModified"]!=gr.get("metadata_modified"))
+        gnew=gnew or (network.get('resourceId') is not None and network['resourceId']!=gr['id']) or (not gtfs.get("mirror") and network.get("resourceModified") is not None and network["resourceModified"]!=gr.get("metadata_modified"))
         if published(gtfs)<network.get('published',network['start']) or rider_year<passengers['year']: raise ValueError('Refusing to downgrade release')
         sr,ur=resource(rider,'XLSX',r'S[-_ ]?Bahn'),resource(rider,'XLSX',r'U[-_ ]?Bahn')
         newrider=(rider_year>passengers['year'] or source_url(rider)!=passengers['url'] or {sr.get('hash'),ur.get('hash')}!=set(passengers['sha256'].values()))
@@ -129,11 +165,11 @@ def main(args):
             n=load(stage/'network.json')
             if not n['metadata']['start']<=today<=n['metadata']['end'] or n['metadata']['start']<network['start'] or n['metadata']['stationCount']<100: raise ValueError('Unexpected GTFS coverage')
             n['metadata']['resourceId']=gr['id']
-            n['metadata']['resourceModified']=gr.get('metadata_modified')
+            n['metadata']['resourceModified']=None if gtfs.get('mirror') else gr.get('metadata_modified')
             dump(stage/'network.json',n)
             shapes.main(f)
-        elif gr and network.get('resourceId')==gr['id'] and not network.get('resourceModified'):
-            n=load(stage/'network.json');n['metadata']['resourceModified']=gr.get('metadata_modified');dump(stage/'network.json',n)
+        elif gr and not gtfs.get('mirror') and network.get('resourceId')==gr['id'] and not network.get('resourceModified'):
+            n=load(stage/'network.json');n['metadata']['resourceModified']=None if gtfs.get('mirror') else gr.get('metadata_modified');dump(stage/'network.json',n)
         if newrider:
             downloads=[download(r['url'],cache/Path(urllib.parse.urlsplit(r['url']).path).name,r.get('size'),r.get('hash') if re.fullmatch(r'[0-9a-f]{64}',r.get('hash','')) else None) for r in [sr,ur]]
             hvv.compile_ridership(downloads,source_url(rider),rider_year,published(rider))
@@ -152,4 +188,4 @@ def main(args):
             for f in OUT.glob('schedule-*.json'): f.unlink()
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',choices=['all','hvv','db'],default='all');p.add_argument('--check-only',action='store_true');p.add_argument('--download-dir',type=Path);p.add_argument('--as-of');main(p.parse_args())
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--catalogue',choices=['auto','hamburg','govdata'],default='auto');p.add_argument('--source',choices=['all','hvv','db'],default='all');p.add_argument('--check-only',action='store_true');p.add_argument('--download-dir',type=Path);p.add_argument('--as-of');main(p.parse_args())

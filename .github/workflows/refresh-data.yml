@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/refresh-data.yml"
+      - "scripts/refresh_data.py"
 permissions:
   contents: write
 concurrency:
