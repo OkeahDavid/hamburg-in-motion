@@ -2,6 +2,10 @@
 
 An independent public transport observatory for Hamburg, Germany, combining a rail network explorer, reliability analytics, a delay prediction model, a travel-time graph search and an MCP server.
 
+**Live demo:** [hamburg-in-motion.netlify.app](https://hamburg-in-motion.netlify.app)
+
+**Remote MCP endpoint:** `https://hamburg-in-motion.netlify.app/mcp` (Streamable HTTP)
+
 > Portfolio prototype. Historical records and moving vehicle markers are synthetic. Network coverage, coordinates and travel-time estimates are approximate. Not affiliated with hvv or Deutsche Bahn.
 
 ## Quick start
@@ -26,7 +30,7 @@ npm start
 | Module | Implementation |
 | --- | --- |
 | Observatory | Synthetic dataset, CSV import/export, line/day/hour analytics |
-| Network map | Interactive canvas with simulated vehicle markers and on-demand HVV departures |
+| Network map | Interactive canvas with simulated vehicle markers and optional on-demand HVV departures |
 | Delay prediction | Ridge regression with chronological 80/20 split and baseline MAE |
 | Reachability | Dijkstra shortest-path graph with estimated journey/wait/transfer times |
 | MCP | Official TypeScript MCP SDK over Streamable HTTP, with five read-only tools |
@@ -70,7 +74,7 @@ The TypeScript backend exports a Fetch API handler. A small Node HTTP adapter se
 - `GET /api/health` — health and live-provider availability
 - `/mcp` — stateless Streamable HTTP MCP endpoint (modern and legacy protocol clients)
 
-Connect a compatible remote MCP client to `http://localhost:3000/mcp` over Streamable HTTP. The server supports modern protocol discovery and legacy initialization via the SDK. No API credentials are needed for demo tools.
+Connect a compatible remote MCP client to `https://hamburg-in-motion.netlify.app/mcp` (production) or `http://localhost:3000/mcp` (local development) over Streamable HTTP. The server supports modern protocol discovery and legacy initialization via the SDK. No API credentials are needed for demo tools.
 
 Example REST request:
 
@@ -100,8 +104,8 @@ Import this repository from GitHub in Netlify and select the `main` branch. The 
 - Build: `npm run build`
 - Publish: `dist/client`
 - Functions: `netlify/functions`
-- Health check: `https://<your-site>.netlify.app/api/health`
-- MCP connection: `https://<your-site>.netlify.app/mcp` (Streamable HTTP)
+- Health check: [https://hamburg-in-motion.netlify.app/api/health](https://hamburg-in-motion.netlify.app/api/health)
+- MCP connection: `https://hamburg-in-motion.netlify.app/mcp` (Streamable HTTP)
 
 All demo features work without secrets. Live HVV requests are deliberately disabled by default on public deployments until provider authorization and applicable usage terms have been confirmed. Once authorized, set the Netlify environment variable `HVV_LIVE_ENABLED=true` for the Functions runtime, then redeploy. The local development server enables on-demand lookups by default; set `HVV_LIVE_ENABLED=false` to skip them. No synthetic results are substituted for unavailable live data.
 
