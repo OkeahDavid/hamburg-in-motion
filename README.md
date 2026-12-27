@@ -8,6 +8,27 @@ An independent, open-source public transport observatory for Hamburg, Germany, c
 
 > The map, scheduled departures and historical passenger counts use official open data. Historical S-Bahn punctuality and prediction use the freely licensed Deutsche Bahn archive, not synthetic data. Coverage is a sample of seven stations, not network-wide reliability; no live delay, GPS or vehicle occupancy feed. Not affiliated with hvv or Deutsche Bahn.
 
+## See Hamburg in Motion
+
+[![Train tracker showing scheduled S-Bahn and U-Bahn positions across Hamburg](docs/media/train-tracker.jpg)](https://hamburg-in-motion.netlify.app/#tracker)
+
+**[Watch the 27-second train tracker demo (MP4)](docs/media/train-tracker-demo.mp4?raw=true)** · [Open the interactive tracker](https://hamburg-in-motion.netlify.app/#tracker)
+
+The recording follows an S2 service at Bergedorf and toward Reinbek. It is an edited time-lapse of the deployed app; positions are calculated from the published timetable, not live GPS.
+
+### More screenshots
+
+| Network overview | Following a train |
+| --- | --- |
+| [![Hamburg network and passenger-count dashboard](docs/media/overview.jpg)](https://hamburg-in-motion.netlify.app/#overview) | [![S2 journey inspector and train-follow mode near Bergedorf](docs/media/train-follow.jpg)](https://hamburg-in-motion.netlify.app/#tracker) |
+| [Open overview](https://hamburg-in-motion.netlify.app/#overview) | [Open train tracker](https://hamburg-in-motion.netlify.app/#tracker) |
+
+[![Historical S-Bahn punctuality and lateness analytics](docs/media/reliability.jpg)](https://hamburg-in-motion.netlify.app/#analytics)
+
+[Open reliability analytics](https://hamburg-in-motion.netlify.app/#analytics).
+
+Screenshots and demo recorded 27 December 2026. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright); scheduled rail data from Hamburger Verkehrsverbund GmbH; historical data from the open Deutsche Bahn archive.
+
 ## Quick start
 
 Requirements: Node.js 22+ and npm. No API credentials, database or external data downloads are needed to build the application. Viewing a geographic map loads public OpenFreeMap tiles (or OpenStreetMap standard raster tiles as a fallback) in the browser.
