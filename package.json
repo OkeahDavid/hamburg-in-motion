@@ -1,0 +1,16 @@
+{
+  "name": "hamburg-in-motion",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "dev": "node build.mjs && node server.mjs",
+    "test": "node build.mjs && node test.mjs"
+  },
+  "description": "Hamburg transit observatory with analytics, live departure lookup, prediction, reachability and MCP.",
+  "engines": {
+    "node": ">=22"
+  }
+}
