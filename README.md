@@ -93,6 +93,18 @@ The five MCP tools are `get_network_stats`, `get_line_reliability`, `predict_del
 - `build.mjs`: esbuild frontend and Node bundles
 - `test.mjs`: deterministic API, routing, prediction, MCP protocol and mocked live adapter checks
 
+## Deploy to Netlify
+
+Import this repository from GitHub in Netlify and select the `main` branch. The versioned `netlify.toml` supplies the build command, Node 22 runtime and static publish directory, while the TypeScript Netlify Function serves `/api/*` and `/mcp`. The dashboard and MCP endpoint share the same deployed origin.
+
+- Build: `npm run build`
+- Publish: `dist/client`
+- Functions: `netlify/functions`
+- Health check: `https://<your-site>.netlify.app/api/health`
+- MCP connection: `https://<your-site>.netlify.app/mcp` (Streamable HTTP)
+
+All demo features work without secrets. Live HVV requests are deliberately disabled by default on public deployments until provider authorization and applicable usage terms have been confirmed. Once authorized, set the Netlify environment variable `HVV_LIVE_ENABLED=true` for the Functions runtime, then redeploy. The local development server enables on-demand lookups by default; set `HVV_LIVE_ENABLED=false` to skip them. No synthetic results are substituted for unavailable live data.
+
 ## Roadmap
 
 - Obtain appropriate official data access and clarify storage/redistribution rights.
