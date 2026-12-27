@@ -1,7 +1,7 @@
 import { createApiHandler } from "../../src/server.js";
 
-// Public deployments opt in to live lookups only after provider authorization.
-const handle = createApiHandler({ liveEnabled: process.env.HVV_LIVE_ENABLED === "true" });
+// Bundled, openly licensed data; no upstream credentials or runtime polling.
+const handle = createApiHandler();
 
 export default function transit(request: Request): Promise<Response> {
   return handle(request);

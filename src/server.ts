@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { createMcpServer } from "../mcp/server.js";
 import { createToolRunner, type ServiceOptions } from "../mcp/tools.js";
-import { ServiceError } from "./services/hvv.js";
+import { ServiceError } from "./services/open-data.js";
+import { networkMetadata } from "./core.js";
 
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -29,17 +30,18 @@ async function readJson(request: Request): Promise<unknown> {
   } finally { reader.releaseLock(); }
 }
 
-export function createApiHandler(options: ServiceOptions) {
+export function createApiHandler(options: ServiceOptions = {}) {
   const runTool = createToolRunner(options);
   const mcp = createMcpServer(runTool);
   const payloadSchema = z.strictObject({ name: z.string(), arguments: z.unknown().optional() });
   return async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
     if (path === "/mcp") return mcp.fetch(request);
-    if (path === "/api/health" && request.method === "GET") return json({ ok: true, liveEnabled: options.liveEnabled });
+    if (path === "/api/health" && request.method === "GET") return json({ ok: true, liveEnabled: false, schedule: { validFrom: networkMetadata.start, validUntil: networkMetadata.end } });
     try {
       if (path === "/api/departures" && request.method === "GET") {
-        return json(await runTool("get_station_departures", { station: new URL(request.url).searchParams.get("station") }));
+        const params = new URL(request.url).searchParams;
+        return json(await runTool("get_station_departures", { station: params.get("station"), date: params.get("date") ?? undefined, time: params.get("time") ?? undefined }));
       }
       if (path === "/api/tool" && request.method === "POST") {
         const body = payloadSchema.parse(await readJson(request));

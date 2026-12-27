@@ -4,12 +4,12 @@ import { tools, createToolRunner } from "./tools.js";
 // Share the read-only tool implementation with the dashboard REST API.
 export function createMcpServer(runTool: ReturnType<typeof createToolRunner>) {
   return createMcpHandler(() => {
-    const server = new McpServer({ name: "hamburg-in-motion", version: "0.2.0" });
+    const server = new McpServer({ name: "hamburg-in-motion", version: "0.3.0" });
     for (const [name, definition] of Object.entries(tools)) {
       server.registerTool(name, {
         description: definition.description,
         inputSchema: definition.schema,
-        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: name === "get_station_departures" },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       }, async (args: unknown) => {
         try {
           const result = await runTool(name, args);

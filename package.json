@@ -1,6 +1,6 @@
 {
   "name": "hamburg-in-motion",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "private": true,
   "scripts": {
@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && npm run build && node --test test.mjs"
   },
-  "description": "Hamburg transit observatory with analytics, live departure lookup, prediction, reachability and MCP.",
+  "description": "Hamburg transit observatory with open timetables, passenger counts, experimental prediction, reachability and MCP.",
   "engines": {
     "node": ">=22"
   },

@@ -6,7 +6,7 @@ import { createApiHandler } from "./server.js";
 
 const host = process.env.HOST || "127.0.0.1";
 const port = Number(process.env.PORT || 3000);
-const handle = createApiHandler({ liveEnabled: process.env.HVV_LIVE_ENABLED !== "false" });
+const handle = createApiHandler();
 const assets: Record<string, { file: string; type: string }> = {
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
