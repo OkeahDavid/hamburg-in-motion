@@ -12,6 +12,8 @@ import json
 import re
 import shutil
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -31,8 +33,14 @@ DL_LICENSE = 'dl-de-by-2.0'
 def load(p): return json.loads(p.read_text(encoding='utf-8'))
 def dump(p, value): p.write_text(json.dumps(value,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
 def get_json(url):
-    with urllib.request.urlopen(urllib.request.Request(url,headers=HEADERS),timeout=45) as response:
-        return json.load(response)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url,headers=HEADERS),timeout=15) as response:
+                return json.load(response)
+        except (urllib.error.URLError, TimeoutError) as error:
+            if attempt==2 or isinstance(error,urllib.error.HTTPError) and error.code<500: raise
+            print(f"Catalogue unavailable ({urllib.parse.urlsplit(url).netloc}); retry {attempt+1}/2",flush=True)
+            time.sleep(3*(attempt+1))
 def download(url, dest, size=None, sha=None):
     if dest.exists() and (size is None or dest.stat().st_size==size) and (sha is None or hvv.digest(dest)==sha):
         return dest
@@ -88,27 +96,27 @@ def main(args):
     trend_path=OUT/'db-trends.json'
     months={m['month']:m for m in load(trend_path)['months']} if trend_path.exists() else {}
     months[latest['metadata']['month']]=month_summary(latest)
-    gtfs=choose_gtfs(catalogue('title:"Fahrplandaten (GTFS)"'),today)
-    rider_year,rider=choose_ridership(catalogue('title:fahrgastzahlen'),today)
-    info=get_json(HF+"/api"+HF_REPO)
-    if info.get("private") or info.get("gated") or info.get("cardData",{}).get("license")!="cc-by-4.0":raise ValueError("DB archive no longer confirmed public under CC BY 4.0")
-    files=archive_files(get_json(HF+'/api'+HF_REPO+'/tree/main/'+HF_PATH+'?recursive=false&expand=false'),today)
-    if not files or max(files)<latest['metadata']['month']: raise ValueError('Archive catalogue unexpectedly older than bundled data')
-    # Preserve all previously imported months, catch up on every release since
-    # the oldest tracked month, seed at least three latest published months.
-    wanted=sorted(set(sorted(files)[-3:])|{m for m in files if m>=min(months)})
-    missing=[m for m in wanted if months.get(m,{}).get('sha256')!=files[m]['lfs']['oid']]
-    gnew=source_url(gtfs)!=network['url']
-    # CKAN's GTFS resource "hash" is sometimes just its byte length.
-    # A same-release replacement is detected via the resource id.
-    gr=resource(gtfs,'ZIP')
-    gnew=gnew or (network.get('resourceId') is not None and network['resourceId']!=gr['id']) or (network.get("resourceModified") is not None and network["resourceModified"]!=gr.get("metadata_modified"))
-    if published(gtfs)<network.get('published',network['start']) or rider_year<passengers['year']: raise ValueError('Refusing to downgrade release')
-    sr,ur=resource(rider,'XLSX',r'S[-_ ]?Bahn'),resource(rider,'XLSX',r'U[-_ ]?Bahn')
-    newrider=(rider_year>passengers['year'] or source_url(rider)!=passengers['url'] or {sr.get('hash'),ur.get('hash')}!=set(passengers['sha256'].values()))
-    print('HVV:',gtfs['name'],published(gtfs),'update:',gnew)
-    print('Passenger counts:',rider_year,'update:',newrider)
-    print('Archive: latest',max(files),'months to import:',missing)
+    gnew=newrider=False;gtfs=gr=rider=None;missing=[];files={}
+    if args.source in ("all","hvv"):
+        gtfs=choose_gtfs(catalogue('title:"Fahrplandaten (GTFS)"'),today)
+        rider_year,rider=choose_ridership(catalogue('title:fahrgastzahlen'),today)
+        gnew=source_url(gtfs)!=network['url']
+        # CKAN's GTFS resource "hash" is sometimes just its byte length.
+        gr=resource(gtfs,'ZIP')
+        gnew=gnew or (network.get('resourceId') is not None and network['resourceId']!=gr['id']) or (network.get("resourceModified") is not None and network["resourceModified"]!=gr.get("metadata_modified"))
+        if published(gtfs)<network.get('published',network['start']) or rider_year<passengers['year']: raise ValueError('Refusing to downgrade release')
+        sr,ur=resource(rider,'XLSX',r'S[-_ ]?Bahn'),resource(rider,'XLSX',r'U[-_ ]?Bahn')
+        newrider=(rider_year>passengers['year'] or source_url(rider)!=passengers['url'] or {sr.get('hash'),ur.get('hash')}!=set(passengers['sha256'].values()))
+        print('HVV:',gtfs['name'],published(gtfs),'update:',gnew)
+        print('Passenger counts:',rider_year,'update:',newrider)
+    if args.source in ("all","db"):
+        info=get_json(HF+"/api"+HF_REPO)
+        if info.get("private") or info.get("gated") or info.get("cardData",{}).get("license")!="cc-by-4.0":raise ValueError("DB archive no longer confirmed public under CC BY 4.0")
+        files=archive_files(get_json(HF+'/api'+HF_REPO+'/tree/main/'+HF_PATH+'?recursive=false&expand=false'),today)
+        if not files or max(files)<latest['metadata']['month']: raise ValueError('Archive catalogue unexpectedly older than bundled data')
+        wanted=sorted(set(sorted(files)[-3:])|{m for m in files if m>=min(months)})
+        missing=[m for m in wanted if months.get(m,{}).get('sha256')!=files[m]['lfs']['oid']]
+        print('Archive: latest',max(files),'months to import:',missing)
     if args.check_only:return
     with tempfile.TemporaryDirectory() as work:
         stage=Path(work)/'data';stage.mkdir()
@@ -124,7 +132,7 @@ def main(args):
             n['metadata']['resourceModified']=gr.get('metadata_modified')
             dump(stage/'network.json',n)
             shapes.main(f)
-        elif network.get('resourceId')==gr['id'] and not network.get('resourceModified'):
+        elif gr and network.get('resourceId')==gr['id'] and not network.get('resourceModified'):
             n=load(stage/'network.json');n['metadata']['resourceModified']=gr.get('metadata_modified');dump(stage/'network.json',n)
         if newrider:
             downloads=[download(r['url'],cache/Path(urllib.parse.urlsplit(r['url']).path).name,r.get('size'),r.get('hash') if re.fullmatch(r'[0-9a-f]{64}',r.get('hash','')) else None) for r in [sr,ur]]
@@ -144,4 +152,4 @@ def main(args):
             for f in OUT.glob('schedule-*.json'): f.unlink()
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--check-only',action='store_true');p.add_argument('--download-dir',type=Path);p.add_argument('--as-of');main(p.parse_args())
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',choices=['all','hvv','db'],default='all');p.add_argument('--check-only',action='store_true');p.add_argument('--download-dir',type=Path);p.add_argument('--as-of');main(p.parse_args())

@@ -30,7 +30,14 @@ jobs:
           cache: npm
       - run: pip install -r scripts/requirements.txt
       - run: python -m unittest discover -s scripts -p "test_*.py"
-      - run: python scripts/refresh_data.py
+      - name: Refresh DB historical archive
+        id: db
+        continue-on-error: true
+        run: python scripts/refresh_data.py --source db
+      - name: Refresh HVV timetable and passenger counts
+        id: hvv
+        continue-on-error: true
+        run: python scripts/refresh_data.py --source hvv
       - run: npm ci
       - run: npm test
       - run: node --check src/app.js
@@ -46,3 +53,8 @@ jobs:
           git commit -m "chore(data): refresh public transport snapshots"
           # Normal push only: never overwrite concurrent project changes.
           git push origin HEAD:main
+      - name: Report unavailable upstream sources
+        if: steps.db.outcome == 'failure' || steps.hvv.outcome == 'failure'
+        run: |
+          echo "::error::At least one catalogue failed. Any validated changes from the other source were retained; failed sources kept their last good data."
+          exit 1
