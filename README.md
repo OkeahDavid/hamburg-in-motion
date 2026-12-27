@@ -10,7 +10,7 @@ An independent, open-source public transport observatory for Hamburg, Germany, c
 
 ## Quick start
 
-Requirements: Node.js 22+ and npm. No API credentials, database or external data downloads are needed to build the application. Viewing a geographic map loads public OpenFreeMap tiles in the browser.
+Requirements: Node.js 22+ and npm. No API credentials, database or external data downloads are needed to build the application. Viewing a geographic map loads public OpenFreeMap tiles (or OpenStreetMap standard raster tiles as a fallback) in the browser.
 
 ```bash
 npm ci
@@ -30,7 +30,7 @@ npm start
 | Module | Implementation | Data |
 | --- | --- | --- |
 | Observatory | Network coverage and busiest published station-line pairs | Official open data |
-| Network map | Interactive OpenFreeMap basemap, published HVV route shapes, line colours and scheduled departure board | HVV GTFS snapshot |
+| Network map | Interactive OpenFreeMap basemap with Leaflet raster fallback, published HVV route shapes, line colours and scheduled departure board | HVV GTFS snapshot |
 | Passenger counts | Filterable 2025 weekday boarding and alighting counts | Published historical observations |
 | Reliability | Historical departure sample, line/day/hour analytics and CSV export | Open DB archive or user-imported |
 | Delay prediction | Line-specific ridge regression, later-day holdout and baseline MAE | Open DB archive or user-imported |
@@ -39,7 +39,7 @@ npm start
 
 ## Data and APIs
 
-The project bundles compact, reproducible derivative rail datasets. No unofficial live endpoint or credential-dependent service is used. Datasets are fixed release snapshots; refreshing them requires a new import and deployment. The map uses the free public OpenFreeMap basemap (OpenStreetMap / OpenMapTiles) in the browser. If the basemap is unavailable, published rail shapes remain available.
+The project bundles compact, reproducible derivative rail datasets. No unofficial live endpoint or credential-dependent service is used. Datasets are fixed release snapshots; refreshing them requires a new import and deployment. The map uses the free public OpenFreeMap basemap (OpenStreetMap / OpenMapTiles) in the browser. If WebGL or the vector basemap is unavailable, Leaflet renders standard OpenStreetMap raster tiles following the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). If neither basemap is available, offline published rail shapes remain available.
 
 - [HVV rail/bus/ferry timetable snapshot, November 2026–December 2027](https://suche.transparenz.hamburg.de/dataset/hvv-fahrplandaten-gtfs-aktueller-november-2026-bis-dezember-2027), published 25 November 2026. **Attribution: Hamburger Verkehrsverbund GmbH.** The app extracts S-Bahn and U-Bahn only (153 grouped station names, nine published line labels, 12,850 trip templates). Validity: 20 November 2026–11 December 2027.
 - [HVV passenger counts 2025](https://suche.transparenz.hamburg.de/dataset/hvv-fahrgastzahlen-2025), published 2 June 2026. **Attribution: Freie und Hansestadt Hamburg.** The app extracts the rail spreadsheets, sums directions and combines the two U3 Barmbek rows per source. Counts are extrapolated average Monday–Friday daily boardings and alightings; S2 is based on the period through August 2025. These are not unique people or current crowding.
@@ -121,7 +121,7 @@ curl -s https://hamburg-in-motion.netlify.app/api/tool -H 'Content-Type: applica
 
 ## Deploy to Netlify
 
-Import the repository from GitHub and select `main`. The versioned `netlify.toml` supplies the build command, Node 22 runtime and static publish directory, while the TypeScript Netlify Function serves `/api/*` and `/mcp`. The bundled transport datasets are imported at build time; only map tiles are fetched from OpenFreeMap by the browser.
+Import the repository from GitHub and select `main`. The versioned `netlify.toml` supplies the build command, Node 22 runtime and static publish directory, while the TypeScript Netlify Function serves `/api/*` and `/mcp`. The bundled transport datasets are imported at build time; only map tiles are fetched from OpenFreeMap or OpenStreetMap by the browser.
 
 - Build: `npm run build`
 - Publish: `dist/client`

@@ -1,4 +1,5 @@
 import { Map as LibreMap, setWorkerUrl } from "maplibre-gl";
+import L from "leaflet";
 import { LINES, STATIONS, edges } from "./core.js";
 import shapes from "./data/rail-shapes.json";
 setWorkerUrl("/maplibre-gl-worker.mjs");
@@ -9,12 +10,20 @@ const railData=active=>featureCollection(Object.entries(shapes.lines).filter(([l
 function colorFor(n,current,reachMap){const m=reachMap?.[n];return reachMap?(m===undefined?"#a3afbf":m<=15?"#197349":m<=30?"#156db0":m<=45?"#d28b18":"#c44252"):(n===current?"#cf1534":"#fffefa")}
 function stationData(active,current,reachMap){return featureCollection(Object.entries(STATIONS).filter(([n])=>n===current||edges[n]?.some(e=>active.has(e.line))).map(([name,coordinates])=>({type:"Feature",properties:{name,label:majorNames.has(name)||name===current?name:"",selected:name===current,fill:colorFor(name,current,reachMap),major:majorNames.has(name)},geometry:{type:"Point",coordinates}})))}
 export function mountRailMap({container,canvas,status,info,active,current,reachMap,onStation,controls,buttons}){
-  let map=null,disposed=false,fallbackCleanup=null,ready=false,timeout;
+  let map=null,raster=null,disposed=false,fallbackCleanup=null,ready=false,timeout;
   const updateInfo=n=>{info.textContent=n+(reachMap?.[n]!=null?" · "+reachMap[n]+" min":"")};
-  const select=n=>{current=n;updateInfo(n);onStation(n);if(map&&ready)map.getSource("stations")?.setData(stationData(active,current,reachMap))};
+  const select=n=>{current=n;updateInfo(n);onStation(n);if(map&&ready)map.getSource("stations")?.setData(stationData(active,current,reachMap));raster?.updateStations()};
   const syncButtons=()=>buttons.forEach(b=>{b.classList.toggle("off",!active.has(b.dataset.line));b.setAttribute("aria-pressed",active.has(b.dataset.line))});
-  function updateSources(){if(!map||!ready)return;map.getSource("rail")?.setData(railData(active));map.getSource("stations")?.setData(stationData(active,current,reachMap))}
-  function fallback(){if(disposed||fallbackCleanup)return;clearTimeout(timeout);map?.remove();map=null;ready=false;container.hidden=true;canvas.hidden=false;status.textContent="Basemap unavailable · published GTFS route geometry";fallbackCleanup=drawFallback(canvas,active,()=>current,select,reachMap,controls,info);buttons.forEach(b=>b.onclick=()=>{const line=b.dataset.line;active.has(line)?active.delete(line):active.add(line);syncButtons()})}
+  function updateSources(){raster?.update();if(!map||!ready)return;map.getSource("rail")?.setData(railData(active));map.getSource("stations")?.setData(stationData(active,current,reachMap))}
+  function geometryOnly(){if(disposed||fallbackCleanup)return;clearTimeout(timeout);raster?.destroy();raster=null;container.hidden=true;canvas.hidden=false;status.textContent="Basemap unavailable · published GTFS route geometry";fallbackCleanup=drawFallback(canvas,active,()=>current,select,reachMap,controls,info)}
+  function fallback(){
+    if(disposed||raster||fallbackCleanup)return;
+    clearTimeout(timeout);map?.remove();map=null;ready=false;
+    // A standard raster map still works in browsers without WebGL2.
+    container.replaceChildren();status.textContent="Loading geographic basemap…";
+    try{raster=mountRaster({container,status,info,active,current:()=>current,select,updateInfo,reachMap,controls,onUnavailable:geometryOnly})}
+    catch(error){console.warn("Raster basemap unavailable",error);geometryOnly()}
+  }
   buttons.forEach(b=>b.onclick=()=>{const line=b.dataset.line;active.has(line)?active.delete(line):active.add(line);syncButtons();updateSources()});syncButtons();
   try{
     map=new LibreMap({container,style:"https://tiles.openfreemap.org/styles/positron",center:[10.0,53.55],zoom:9.6,minZoom:7,maxZoom:17,attributionControl:{compact:false},scrollZoom:false,dragRotate:false,pitchWithRotate:false,renderWorldCopies:false});
@@ -38,7 +47,45 @@ export function mountRailMap({container,canvas,status,info,active,current,reachM
     }catch(error){console.warn("Map geometry unavailable",error);fallback()}});
     map.on("error",e=>{if(!ready&&e.error?.message?.includes("style")){console.warn("Basemap style unavailable",e.error);fallback()}});
   }catch(error){console.warn("WebGL map unavailable",error);fallback()}
-  return {setSelected(n){current=n;updateInfo(n);updateSources();if(map&&ready)map.easeTo({center:STATIONS[n],zoom:Math.max(map.getZoom(),11),duration:450})},destroy(){disposed=true;clearTimeout(timeout);map?.remove();fallbackCleanup?.()}};
+  return {setSelected(n){current=n;updateInfo(n);updateSources();if(map&&ready)map.easeTo({center:STATIONS[n],zoom:Math.max(map.getZoom(),11),duration:450});raster?.focus(n)},destroy(){disposed=true;clearTimeout(timeout);map?.remove();raster?.destroy();fallbackCleanup?.()}};
+}
+// OpenStreetMap's public standard tiles are requested only for the visible
+// interactive map. Keep browser caching and the site's Referer intact.
+function mountRaster({container,status,info,active,current,select,updateInfo,reachMap,controls,onUnavailable}){
+  const toLatLng=([lon,lat])=>[lat,lon];
+  const map=L.map(container,{zoomControl:false,scrollWheelZoom:false,attributionControl:true,minZoom:7,maxZoom:17,zoomSnap:.25});
+  map.attributionControl.setPrefix(false);
+  const fit=()=>map.fitBounds(bounds.map(toLatLng),{padding:[34,34],maxZoom:11,animate:false});
+  fit();
+  const tiles=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',maxZoom:19,noWrap:true,keepBuffer:1});
+  let tileLoaded=false;
+  const timer=setTimeout(()=>{if(!tileLoaded)onUnavailable()},14000);
+  tiles.on("tileload",()=>{tileLoaded=true;clearTimeout(timer);status.textContent="Published rail routes · not live train positions"});
+  tiles.addTo(map);
+  const routes=L.layerGroup().addTo(map),stations=L.layerGroup().addTo(map);
+  function updateStations(){
+    stations.clearLayers();
+    for(const f of stationData(active,current(),reachMap).features){
+      const {name,selected,major,fill}=f.properties;
+      const marker=L.circleMarker(toLatLng(f.geometry.coordinates),{radius:selected?6:major?3.7:2.5,color:"#172f4a",weight:selected?2:1,fillColor:fill,fillOpacity:1});
+      const label=document.createElement("span");label.textContent=name;
+      marker.bindTooltip(label,{direction:"top",offset:[0,-4],permanent:selected,className:"rail-tooltip"});
+      marker.on("click",()=>select(name));marker.on("mouseover",()=>updateInfo(name));marker.on("mouseout",()=>updateInfo(current()));
+      stations.addLayer(marker);
+    }
+  }
+  function update(){
+    routes.clearLayers();
+    for(const f of railData(active).features){
+      const paths=f.geometry.coordinates.map(path=>path.map(toLatLng));
+      routes.addLayer(L.polyline(paths,{color:"#fff",weight:5,opacity:.75,interactive:false}));
+      routes.addLayer(L.polyline(paths,{color:f.properties.color,weight:2.9,opacity:reachMap ? .74 : .96,interactive:false}));
+    }
+    updateStations();
+  }
+  controls.plus.onclick=()=>map.zoomIn(1);controls.minus.onclick=()=>map.zoomOut(1);controls.reset.onclick=fit;
+  update();
+  return {update,updateStations,focus(name){map.setView(toLatLng(STATIONS[name]),Math.max(map.getZoom(),11),{animate:true})},destroy(){clearTimeout(timer);map.remove()}};
 }
 function drawFallback(canvas,active,current,select,reachMap,controls,info){
  let raf,points={},drag=null,zoom=1,pan={x:0,y:0};
