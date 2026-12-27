@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { analytics, DEMO, lineNames, stationNames, networkMetadata, predict, reach } from "../src/core.js";
+import { lineNames, stationNames, networkMetadata, reach } from "../src/core.js";
 import { scheduledDepartures, passengerCounts, ridershipMetadata, ridershipRows, ServiceError } from "../src/services/open-data.js";
 
-export const sampleLabel = "Synthetic demonstration records; not observed public transport data";
+import { archiveAnalytics, archiveMetadata, archivePredict, archiveSource } from "../src/services/archive.js";
 const boardSchema = z.strictObject({
   station: z.enum(stationNames),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Local service date YYYY-MM-DD; omit both date and time for current Berlin time"),
@@ -10,19 +10,19 @@ const boardSchema = z.strictObject({
 });
 export const tools = {
   get_open_data_summary: {
-    description: "Summarize authoritative open GTFS rail network and historical passenger-count datasets, validity and attribution.",
+    description: "Summarize authoritative open GTFS rail network and historical passenger-count and DB archive datasets, validity and attribution.",
     schema: z.strictObject({}),
   },
   get_network_stats: {
-    description: "Summarize synthetic demonstration delay and cancellation records, not measured reliability.",
+    description: "Summarize sampled historical DB S-Bahn departure punctuality and cancellation records. Not official network-wide reliability.",
     schema: z.strictObject({}),
   },
   get_line_reliability: {
-    description: "Retrieve demo reliability metrics for a selected rail line; synthetic, not observed performance.",
+    description: "Retrieve historical DB S-Bahn sample metrics for a selected line; explicitly unavailable for U-Bahn.",
     schema: z.strictObject({ line: z.enum(lineNames) }),
   },
   predict_delay: {
-    description: "Estimate mean delay using regression trained on synthetic demonstration records; experimental only.",
+    description: "Estimate historical mean lateness using line-specific regression trained on the DB archive. Not a live forecast; limited sample coverage.",
     schema: z.strictObject({ line: z.enum(lineNames), hour: z.number().int().min(0).max(23), day: z.number().int().min(0).max(6).describe("Sunday=0, Saturday=6") }),
   },
   get_reachable_stations: {
@@ -46,20 +46,21 @@ export function createToolRunner(options: ServiceOptions = {}) {
     switch (name) {
       case "get_open_data_summary": {
         tools[name].schema.parse(args);
-        return { network:networkMetadata, ridership:ridershipMetadata, ridershipRecords:ridershipRows.length, realTime:false };
+        return { network:networkMetadata, ridership:ridershipMetadata, ridershipRecords:ridershipRows.length, historicalArchive:archiveMetadata, realTime:false };
       }
       case "get_network_stats": {
         tools[name].schema.parse(args);
-        const a = analytics(DEMO);
-        return { source: sampleLabel, count: a.count, onTime: a.onTime, avg: a.avg, cancelled: a.cancelled, lines: a.lines };
+        const a = archiveAnalytics();
+        return { source: archiveSource, metadata:archiveMetadata, count: a.count, reported:a.reported, onTime: a.onTime, avg: a.avg, cancelled: a.cancelled, lines: a.lines };
       }
       case "get_line_reliability": {
         const { line } = tools[name].schema.parse(args);
-        return { source: sampleLabel, ...analytics(DEMO).lines.find(l => l.line === line) };
+        const result=archiveAnalytics(line).lines.find(l=>l.line===line);
+        return result?.count ? {available:true,source:archiveSource,metadata:archiveMetadata,...result} : {available:false,source:archiveSource,line,reason:"No archived departure observations for this line"};
       }
       case "predict_delay": {
         const { line, hour, day } = tools[name].schema.parse(args);
-        return { source: sampleLabel, ...predict(line, hour, day) };
+        return archivePredict(line, hour, day);
       }
       case "get_reachable_stations": {
         const { origin, minutes } = tools[name].schema.parse(args);

@@ -11,6 +11,9 @@ const assets: Record<string, { file: string; type: string }> = {
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
   "/style.css": { file: "style.css", type: "text/css; charset=utf-8" },
+  "/maplibre-gl.css": { file: "maplibre-gl.css", type: "text/css; charset=utf-8" },
+  "/maplibre-gl-worker.mjs": { file: "maplibre-gl-worker.mjs", type: "text/javascript; charset=utf-8" },
+  ...Object.fromEntries(["fraunces.woff","plex-regular.woff","plex-bold.woff"].map(file=>["/fonts/"+file,{file:"fonts/"+file,type:"font/woff"}])),
 };
 const server = http.createServer(async (req, res) => {
   try {

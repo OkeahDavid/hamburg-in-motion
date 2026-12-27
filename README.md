@@ -6,11 +6,11 @@ An independent, open-source public transport observatory for Hamburg, Germany, c
 
 **Remote MCP endpoint:** `https://hamburg-in-motion.netlify.app/mcp` (Streamable HTTP)
 
-> The map, scheduled departures and historical passenger counts use official open data. Delay and cancellation history is synthetic unless you import your own authorized records. There is no live delay, GPS or vehicle occupancy feed. Not affiliated with hvv or Deutsche Bahn.
+> The map, scheduled departures and historical passenger counts use official open data. Historical S-Bahn punctuality and prediction use the freely licensed Deutsche Bahn archive, not synthetic data. Coverage is a sample of seven stations, not network-wide reliability; no live delay, GPS or vehicle occupancy feed. Not affiliated with hvv or Deutsche Bahn.
 
 ## Quick start
 
-Requirements: Node.js 22+ and npm. No API credentials, database or external downloads are needed to run the application.
+Requirements: Node.js 22+ and npm. No API credentials, database or external data downloads are needed to build the application. Viewing a geographic map loads public OpenFreeMap tiles in the browser.
 
 ```bash
 npm ci
@@ -30,25 +30,31 @@ npm start
 | Module | Implementation | Data |
 | --- | --- | --- |
 | Observatory | Network coverage and busiest published station-line pairs | Official open data |
-| Network map | Interactive rail station network and scheduled departure board | HVV GTFS snapshot |
+| Network map | Interactive OpenFreeMap basemap, published HVV route shapes, line colours and scheduled departure board | HVV GTFS snapshot |
 | Passenger counts | Filterable 2025 weekday boarding and alighting counts | Published historical observations |
-| Reliability | CSV import/export, line/day/hour analytics | Synthetic by default or user-imported |
-| Delay prediction | Ridge regression with chronological 80/20 split and baseline MAE | Synthetic by default or user-imported |
+| Reliability | Historical departure sample, line/day/hour analytics and CSV export | Open DB archive or user-imported |
+| Delay prediction | Line-specific ridge regression, later-day holdout and baseline MAE | Open DB archive or user-imported |
 | Reachability | Dijkstra graph search using median scheduled edge times, modeled waits and transfers | GTFS-derived estimate |
-| MCP | Official TypeScript SDK over Streamable HTTP, seven read-only tools | Open data and labeled demo analytics |
+| MCP | Official TypeScript SDK over Streamable HTTP, seven read-only tools | Open data and sampled historical analytics |
 
 ## Data and APIs
 
-The project bundles compact, reproducible derivative rail datasets. No unofficial live endpoint is used and no automatic polling or credential-dependent service is required.
+The project bundles compact, reproducible derivative rail datasets. No unofficial live endpoint or credential-dependent service is used. Datasets are fixed release snapshots; refreshing them requires a new import and deployment. The map uses the free public OpenFreeMap basemap (OpenStreetMap / OpenMapTiles) in the browser. If the basemap is unavailable, published rail shapes remain available.
 
 - [HVV rail/bus/ferry timetable snapshot, November 2026–December 2027](https://suche.transparenz.hamburg.de/dataset/hvv-fahrplandaten-gtfs-aktueller-november-2026-bis-dezember-2027), published 25 November 2026. **Attribution: Hamburger Verkehrsverbund GmbH.** The app extracts S-Bahn and U-Bahn only (153 grouped station names, nine published line labels, 12,850 trip templates). Validity: 20 November 2026–11 December 2027.
 - [HVV passenger counts 2025](https://suche.transparenz.hamburg.de/dataset/hvv-fahrgastzahlen-2025), published 2 June 2026. **Attribution: Freie und Hansestadt Hamburg.** The app extracts the rail spreadsheets, sums directions and combines the two U3 Barmbek rows per source. Counts are extrapolated average Monday–Friday daily boardings and alightings; S2 is based on the period through August 2025. These are not unique people or current crowding.
 
-Both datasets are published under the [Datenlizenz Deutschland – Namensnennung – Version 2.0](https://www.govdata.de/dl-de/by-2-0). The transformed JSON retains source links, license, attribution and original file SHA-256 checksums. See [data provenance](src/data/README.md) for reproduction instructions and limitations.
+Both HVV datasets are published under the [Datenlizenz Deutschland – Namensnennung – Version 2.0](https://www.govdata.de/dl-de/by-2-0). The transformed JSON retains source links, license, attribution and original file SHA-256 checksums. See [data provenance](src/data/README.md) for reproduction instructions and limitations.
 
-The departure board respects GTFS calendar exceptions and after-midnight service times. It looks up actual **scheduled** rail trips for the requested Berlin date and time, not live arrivals; future schedules may have changed since publication. The network merges the central station's three names and the two Barmbek names into transfer hubs, averages their published platform coordinates, connects neighboring scheduled stops with straight segments, and uses median directed running times. Transfer and waiting times remain modeled; reachability is not a time-specific journey planner.
+The departure board respects GTFS calendar exceptions and after-midnight service times. It looks up actual **scheduled** rail trips for the requested Berlin date and time, not live arrivals; future schedules may have changed since publication. The network merges the central station's three names and the two Barmbek names into transfer hubs, averages their published platform coordinates, overlays simplified published GTFS route geometry on OpenFreeMap, and uses median directed running times in the reachability graph. Transfer and waiting times remain modeled; reachability is not a time-specific journey planner.
 
-The reliability and prediction modules ship with 13,338 reproducibly generated demo records, explicitly marked as synthetic. They do not represent measured punctuality or train a model on published passenger counts. Import your own authorized observations through the dashboard using this CSV format:
+### Historical DB archive (no credentials)
+
+[Deutsche Bahn historical archive](https://huggingface.co/datasets/piebro/deutsche-bahn-data), maintained by Piet Brömmel, is licensed CC BY 4.0 by Deutsche Bahn. The November 2026 monthly Parquet snapshot was filtered to seven explicit Hamburg station IDs, five S-Bahn line labels and ordinary planned departure events. Of 115,030 source stop records, 96,759 usable planned departures remain. Extra/replacement services, duplicate IDs, terminal/non-departure rows and unknown status are excluded. Reported timetable changes are not GPS-confirmed actual departure times; gaps, incomplete station coverage and line renumbering bias the sample. Punctuality is the share of reported non-cancelled departures less than three minutes late, while cancellation counts use the selected planned-departure denominator. Early departures are clamped to zero lateness. These statistics are not official HVV network-wide reliability. Published annual HVV figures are shown separately with source references.
+
+The regression is trained per archive line on non-cancelled reports and evaluated on strictly later days (November 25–30); a training-mean baseline is shown as a comparison. It is not a real-time forecast. No U-Bahn trip-level predictions are fabricated; thin weekday/hour buckets are explicitly unavailable. Rebuild from a newer published month with `python scripts/import_db_archive.py /path/to/data-YYYY-MM.parquet --month YYYY-MM` (requires pyarrow and numpy). No subscription, account or API key. Attribution: Deutsche Bahn / Piet Brömmel; [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Import your own authorized observations through the dashboard using this CSV format:
 
 ```csv
 date,hour,line,delay,cancelled
@@ -67,12 +73,12 @@ flowchart LR
   API --> Schedule[GTFS schedule index]
   API --> Ridership[Published passenger counts]
   API --> Core[Shared transit model]
-  Core --> Analytics[Demo analytics]
-  Core --> Prediction[Demo prediction]
+  Core --> Analytics[Historical archive aggregates]
+  Core --> Prediction[Historical model]
   Core --> Routing[GTFS-derived graph]
 ```
 
-The TypeScript backend exports a Fetch API handler. A small Node HTTP adapter serves the static frontend and the API locally. The MCP server uses the official Model Context Protocol TypeScript SDK and shares validated, read-only tools with the REST API. Browser CSV imports remain in memory; MCP delay analytics always use the bundled demo records.
+The TypeScript backend exports a Fetch API handler. A small Node HTTP adapter serves the static frontend and the API locally. The MCP server uses the official Model Context Protocol TypeScript SDK and shares validated, read-only tools with the REST API. Browser CSV imports remain in memory; MCP delay analytics always use the bundled historical archive.
 
 ## Endpoints
 
@@ -95,9 +101,9 @@ curl -s https://hamburg-in-motion.netlify.app/api/tool -H 'Content-Type: applica
 | `get_station_departures` | Scheduled rail departures for station/date/time |
 | `get_passenger_counts` | Published average weekday boardings and alightings |
 | `get_reachable_stations` | GTFS-derived graph-based travel estimate |
-| `get_network_stats` | Synthetic reliability metrics |
-| `get_line_reliability` | Synthetic per-line reliability |
-| `predict_delay` | Experimental delay estimate from synthetic records |
+| `get_network_stats` | Sampled historical DB departure metrics |
+| `get_line_reliability` | Historical S-Bahn line metrics or unavailable |
+| `predict_delay` | Historical delay estimate or insufficient coverage |
 
 ## Project layout
 
@@ -115,7 +121,7 @@ curl -s https://hamburg-in-motion.netlify.app/api/tool -H 'Content-Type: applica
 
 ## Deploy to Netlify
 
-Import the repository from GitHub and select `main`. The versioned `netlify.toml` supplies the build command, Node 22 runtime and static publish directory, while the TypeScript Netlify Function serves `/api/*` and `/mcp`. The bundled data is imported at build time; nothing is fetched from a provider at runtime.
+Import the repository from GitHub and select `main`. The versioned `netlify.toml` supplies the build command, Node 22 runtime and static publish directory, while the TypeScript Netlify Function serves `/api/*` and `/mcp`. The bundled transport datasets are imported at build time; only map tiles are fetched from OpenFreeMap by the browser.
 
 - Build: `npm run build`
 - Publish: `dist/client`
@@ -130,8 +136,8 @@ No secrets or API subscriptions are needed. Update the published timetable snaps
 - Refresh the GTFS and passenger-count snapshots when newer data is published.
 - Improve timed reachability with calendar-aware routing and realistic transfers.
 - Add further openly licensed mobility datasets with explicit provenance.
-- Replace synthetic reliability records only if suitably licensed observations become available.
+- Broaden historical station coverage, refresh archive releases and use further suitably licensed observations where available.
 
 ## License
 
-Original project source code: [MIT License](LICENSE). Third-party dependencies and transport data retain their respective licenses; the derived data uses DL-DE/BY 2.0, not MIT. See [data provenance](src/data/README.md).
+Original project source code: [MIT License](LICENSE). Third-party dependencies and transport data retain their respective licenses; HVV derivatives use DL-DE/BY 2.0; DB archive derivatives use CC BY 4.0. MapLibre is BSD-3-Clause; IBM Plex Sans and Fraunces are SIL OFL (licences in `src/fonts`). See [data provenance](src/data/README.md).
