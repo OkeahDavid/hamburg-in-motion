@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import worker from './dist/server/index.js';
+const req=(path,body)=>worker.fetch(new Request("https://example.test"+path,body?{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}:{}));
+const home=await req('/');assert.equal(home.status,200);assert.match(await home.text(),/Hamburg in Motion/);
+let r=await req('/mcp',{jsonrpc:"2.0",id:1,method:"server/discover"});assert.deepEqual((await r.json()).result.supportedVersions,["2026-07-28"]);
+r=await req('/mcp',{jsonrpc:"2.0",id:2,method:"tools/list"});assert.equal((await r.json()).result.tools.length,5);
+const stats=await (await req('/api/tool',{name:"get_network_stats",arguments:{}})).json();assert.ok(stats.count>1000);assert.ok(stats.onTime>0&&stats.onTime<=100);
+const reach=await (await req('/api/tool',{name:"get_reachable_stations",arguments:{origin:"Bergedorf",minutes:30}})).json();assert.equal(reach.stations[0].station,"Bergedorf");assert.ok(reach.stations.length>1);assert.ok(reach.stations.every(x=>x.minutes<=30));
+const pred=await (await req('/api/tool',{name:"predict_delay",arguments:{line:"S2",hour:8,day:1}})).json();assert.ok(Number.isFinite(pred.predictedDelay));assert.ok(pred.training>pred.test);assert.ok(Number.isFinite(pred.mae));
+const invalid=await req('/api/tool',{name:"predict_delay",arguments:{line:"INVALID",hour:8,day:1}});assert.equal(invalid.status,400);
+const badStation=await req('/api/departures?station=Invalid');assert.equal(badStation.status,502);
+const originalFetch=globalThis.fetch; globalThis.fetch=async url=>new Response(JSON.stringify(String(url).includes("STOPFINDER")?{locations:[{id:"123",name:"Hamburg Bergedorf"}]}:{stopEvents:[{departureTimePlanned:"2026-12-27T12:00:00Z",departureTimeEstimated:"2026-12-27T12:07:00Z",transportation:{number:"S2",destination:{name:"Altona"}}}]}));
+const live=await (await req('/api/departures?station=Bergedorf')).json();assert.equal(live.departures[0].delay,7);assert.equal(live.departures[0].line,"S2");globalThis.fetch=originalFetch;
+console.log("Passed: HTML, MCP discovery and tool catalog, analytics, modeled reachability, training/evaluation, validation and mocked live adapter.");
