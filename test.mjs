@@ -8,7 +8,12 @@ const base = "https://example.test";
 const request = (handler, path, body) => handler(new Request(base + path, body === undefined ? {} : {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
 }));
-const handler = createApiHandler({ now: () => new Date("2026-12-27T11:00:00Z") });
+const network=JSON.parse(await readFile("src/data/network.json","utf8"));
+const ridership=JSON.parse(await readFile("src/data/ridership.json","utf8"));
+const archive=JSON.parse(await readFile("src/data/db-archive.json","utf8"));
+const trends=JSON.parse(await readFile("src/data/db-trends.json","utf8"));
+const sampleDate=new Date(Date.parse(network.metadata.start)+7*86400000).toISOString().slice(0,10);
+const handler = createApiHandler({ now: () => new Date(sampleDate+"T11:00:00Z") });
 const tool = (name, args = {}) => request(handler, "/api/tool", { name, arguments: args });
 
 test("frontend bundle and dashboard API", async () => {
@@ -18,9 +23,10 @@ test("frontend bundle and dashboard API", async () => {
   assert.match(html, /src="\/app.js"/);
   assert.ok((await readFile("dist/client/app.js")).length > 10000);
   const stats = await (await tool("get_network_stats")).json();
-  assert.equal(stats.count, 96759);
+  assert.equal(stats.count, archive.metadata.selectedDepartures);
+  assert.ok(stats.count>10000);
   assert.match(stats.source, /DB historical archive/);
-  assert.equal(stats.metadata.month,"2026-11");
+  assert.equal(stats.metadata.month,archive.metadata.month);
   assert.equal(stats.metadata.stations.length,7);
   assert.equal(stats.reported+stats.cancelled,stats.count);
   assert.ok(stats.onTime > 0 && stats.onTime <= 100);
@@ -28,10 +34,12 @@ test("frontend bundle and dashboard API", async () => {
   assert.equal(reach.stations[0].station, "Bergedorf");
   assert.ok(reach.stations.length > 1 && reach.stations.every(x => x.minutes <= 30));
   assert.match(reach.source, /GTFS/);
-  const pred = await (await tool("predict_delay", { line: "S7", hour: 8, day: 1 })).json();
+  const line=Object.keys(archive.models).find(l=>archive.models[l].estimates[24+8][1]>=5);
+  assert.ok(line);
+  const pred = await (await tool("predict_delay", { line, hour: 8, day: 1 })).json();
   assert.equal(pred.available,true);
   assert.ok(Number.isFinite(pred.predictedDelay) && pred.training > pred.test && Number.isFinite(pred.mae));
-  assert.equal(pred.holdoutStart,"2026-11-25");
+  assert.equal(pred.holdoutStart,archive.metadata.holdoutStart);
   assert.equal((await (await tool("predict_delay",{line:"U3",hour:8,day:1})).json()).available,false);
   assert.equal((await (await tool("get_line_reliability",{line:"U3"})).json()).available,false);
   assert.equal((await tool("predict_delay", { line: "INVALID", hour: 8, day: 1 })).status, 400);
@@ -39,27 +47,30 @@ test("frontend bundle and dashboard API", async () => {
   assert.equal((await tool("get_reachable_stations", { origin: "__proto__", minutes: 30 })).status, 400);
   assert.equal((await request(handler, "/api/departures?station=Invalid")).status, 400);
   const health = await (await request(handler, "/api/health")).json();
-  assert.deepEqual(health,{ok:true,liveEnabled:false,schedule:{validFrom:"2026-11-20",validUntil:"2027-12-11"}});
+  assert.deepEqual(health,{ok:true,liveEnabled:false,schedule:{validFrom:network.metadata.start,validUntil:network.metadata.end}});
   assert.equal((await tool("get_network_stats", { extra: "x".repeat(66000) })).status, 413);
 });
 
 test("published dataset provenance and passenger counts", async () => {
   const summary=await (await tool("get_open_data_summary")).json();
-  assert.equal(summary.network.stationCount,153);
-  assert.equal(summary.network.publishedStopNames,156);
-  assert.ok(summary.network.lines.includes("S7"));
-  assert.equal(summary.network.shapeVariants,324);
-  assert.equal(summary.historicalArchive.selectedDepartures,96759);
+  assert.equal(summary.network.stationCount,Object.keys(network.stations).length);
+  assert.ok(summary.network.stationCount>100);
+  assert.ok(summary.network.publishedStopNames>=summary.network.stationCount);
+  assert.ok(summary.network.lines.includes("S1"));
+  assert.ok(summary.network.shapeVariants>100);
+  assert.equal(summary.historicalArchive.selectedDepartures,archive.metadata.selectedDepartures);
   const shapes=JSON.parse(await readFile("src/data/rail-shapes.json","utf8"));
   assert.equal(shapes.metadata.sha256,summary.network.sha256);
-  assert.equal(Object.keys(shapes.lines).length,9);
+  assert.deepEqual(Object.keys(shapes.lines).sort(),summary.network.lines.slice().sort());
+  const schedules=JSON.parse(await readFile("src/data/schedules.json","utf8"));
+  assert.deepEqual(Object.keys(schedules).sort(),summary.network.lines.slice().sort());
   assert.ok(Object.values(shapes.lines).flat().some(path=>path.length>10));
-  assert.equal(summary.ridershipRecords,183);
+  assert.equal(summary.ridershipRecords,ridership.rows.length);
   assert.match(summary.network.license,/Namensnennung/);
   const counts=await (await tool("get_passenger_counts",{line:"U3",station:"Barmbek"})).json();
   assert.equal(counts.recordCount,1);
-  assert.deepEqual(counts.totals,{boardings:33889,alightings:34437});
-  assert.equal(counts.metadata.year,2025);
+  if(ridership.metadata.year===2025) assert.deepEqual(counts.totals,{boardings:33889,alightings:34437});
+  assert.equal(counts.metadata.year,ridership.metadata.year);
   assert.match(counts.metadata.coverage,/not unique passengers/);
 });
 
@@ -67,19 +78,33 @@ test("scheduled departure board uses the published service calendar", async () =
   const result=await (await request(handler,"/api/departures?station=Bergedorf")).json();
   assert.equal(result.ok,true);
   assert.equal(result.realTime,false);
-  assert.equal(result.requestedDate,"2026-12-27");
-  assert.equal(result.requestedTime,"12:00:00");
+  assert.equal(result.requestedDate,sampleDate);
+  assert.match(result.requestedTime,/^(12|13):00:00$/);
   assert.ok(result.departures.length>0);
-  assert.deepEqual(result.departures.slice(0,3).map(r=>[r.line,r.destination,r.secondsUntil]),[["S2","Altona",378],["S2","Aumühle",384],["S2","Altona",978]]);
+  assert.ok(result.departures.every(r=>network.metadata.lines.includes(r.line)));
   assert.ok(result.departures.every(r=>r.delay===null&&r.estimated===null&&r.secondsUntil>=0&&r.secondsUntil<=10800));
   assert.ok(result.departures.every((r,i)=>!i||r.secondsUntil>=result.departures[i-1].secondsUntil));
-  const explicit=await (await tool("get_station_departures",{station:"Bergedorf",date:"2026-12-27",time:"12:00"})).json();
+  const explicit=await (await tool("get_station_departures",{station:"Bergedorf",date:sampleDate,time:result.requestedTime})).json();
   assert.deepEqual(result.departures,explicit.departures);
   assert.equal((await tool("get_station_departures",{station:"Bergedorf",date:"2027-02-30",time:"12:00"})).status,400);
-  assert.equal((await tool("get_station_departures",{station:"Bergedorf",date:"2028-01-01",time:"12:00"})).status,422);
-  assert.equal((await tool("get_station_departures",{station:"Bergedorf",date:"2026-12-27"})).status,400);
-  const overnight=await (await tool("get_station_departures",{station:"Hauptbahnhof",date:"2026-12-27",time:"00:00"})).json();
-  assert.ok(overnight.departures.some(r=>r.serviceDate==="2026-12-26"),"GTFS after-midnight services retain previous service date");
+  assert.equal((await tool("get_station_departures",{station:"Bergedorf",date:"1900-01-01",time:"12:00"})).status,422);
+  assert.equal((await tool("get_station_departures",{station:"Bergedorf",date:sampleDate})).status,400);
+  const overnight=await (await tool("get_station_departures",{station:"Hauptbahnhof",date:sampleDate,time:"00:00"})).json();
+  assert.ok(overnight.departures.some(r=>r.serviceDate===new Date(Date.parse(sampleDate)-86400000).toISOString().slice(0,10)),"GTFS after-midnight services retain previous service date");
+});
+
+test("monthly trends preserve real archive history and reconcile with the newest snapshot",async()=>{
+  const data=await (await tool("get_monthly_reliability")).json();
+  assert.ok(data.months.length>=3);
+  assert.deepEqual(data.months.map(m=>m.month),trends.months.map(m=>m.month));
+  assert.equal(data.months.at(-1).month,archive.metadata.month);
+  assert.equal(data.months.at(-1).count,archive.metadata.selectedDepartures);
+  assert.ok(data.months.every(m=>m.count===m.reported+m.cancelled&&m.recordedDays>=20&&m.onTime>0&&m.onTime<=100));
+  const latest=await (await tool("get_network_stats")).json();
+  assert.equal(data.months.at(-1).onTime,latest.onTime);
+  assert.equal(data.months.at(-1).avg,latest.avg);
+  const line=await (await tool("get_monthly_reliability",{line:"S7"})).json();
+  assert.ok(line.months.every(m=>m.count<=data.months.find(a=>a.month===m.month).count));
 });
 
 for (const mode of ["legacy", "modern"]) {
@@ -92,13 +117,13 @@ for (const mode of ["legacy", "modern"]) {
       await client.connect(transport);
       assert.equal(client.getProtocolEra(), mode);
       const catalog = await client.listTools();
-      assert.equal(catalog.tools.length, 7);
+      assert.equal(catalog.tools.length, 8);
       assert.ok(catalog.tools.every(t => t.annotations?.readOnlyHint));
       const result = await client.callTool({ name: "get_open_data_summary", arguments: {} });
-      assert.equal(JSON.parse(result.content[0].text).network.stationCount,153);
+      assert.equal(JSON.parse(result.content[0].text).network.stationCount,network.metadata.stationCount);
       const invalid = await client.callTool({ name: "predict_delay", arguments: { line: "bad", hour: 5, day: 3 } });
       assert.equal(invalid.isError, true);
-      const board = await client.callTool({ name: "get_station_departures", arguments: { station: "Bergedorf",date:"2026-12-27",time:"12:00" } });
+      const board = await client.callTool({ name: "get_station_departures", arguments: { station: "Bergedorf",date:sampleDate,time:"12:00" } });
       assert.equal(JSON.parse(board.content[0].text).realTime,false);
       assert.ok(JSON.parse(board.content[0].text).departures.length>0);
     } finally { await client.close(); }

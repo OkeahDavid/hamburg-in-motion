@@ -1,4 +1,5 @@
 import archive from "../data/db-archive.json";
+import trends from "../data/db-trends.json";
 export const archiveMetadata = archive.metadata;
 export const archiveLines = Object.keys(archive.models);
 export const archiveSource = "DB historical archive — selected Hamburg S-Bahn departures (CC BY 4.0)";
@@ -24,4 +25,16 @@ export function archivePredict(line:string,hour:number,day:number) {
   const evaluation={mae:model.mae,baselineMae:model.baselineMae,training:model.training,test:model.test,sampleCount,holdoutStart:archiveMetadata.holdoutStart};
   if(sampleCount<5)return {available:false,reason:"Fewer than five reported departures in this weekday/hour bucket",source:archiveSource,line,hour,day,...evaluation};
   return {available:true,source:archiveSource,line,hour,day,predictedDelay:Math.round(predictedDelay*10)/10,...evaluation,baselineBetter:model.baselineMae<model.mae};
+}
+
+export const trendMetadata = trends.metadata;
+export const trendMonths = trends.months.map(m=>m.month);
+export const trendLines = [...new Set(trends.months.flatMap(m=>Object.keys(m.lines)))].sort();
+export function monthlyReliability(line="all") {
+  return trends.months.map(m=>{
+    const lines=m.lines as Record<string,number[]>;
+    const samples=line==="all"?Object.values(lines):(lines[line]?[lines[line]]:[]);
+    const [count,cancelled,reported,onTime,delay]=samples.reduce((a,v)=>a.map((n,i)=>n+v[i]),[0,0,0,0,0]);
+    return {month:m.month,archiveUrl:m.archiveUrl,sha256:m.sha256,recordedDays:m.recordedDays,stationCount:m.stationCount,count,cancelled,reported,onTime:reported?Math.round(onTime/reported*1000)/10:null,avg:reported?Math.round(delay/reported*10)/10:null};
+  });
 }

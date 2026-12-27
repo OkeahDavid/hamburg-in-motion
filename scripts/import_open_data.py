@@ -42,7 +42,7 @@ def dump(name, data):
 def digest(path):
     with open(path,"rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
 
-def compile_gtfs(path):
+def compile_gtfs(path, source_url=GTFS_URL, published=None):
     with zipfile.ZipFile(path) as z:
         def rows(name):
             with z.open(name+".txt") as raw, io.TextIOWrapper(raw,encoding="utf-8-sig",newline="") as text:
@@ -109,13 +109,12 @@ def compile_gtfs(path):
            for line in sorted(patterns)}
     edges=[[stations[a],stations[b],line,max(0.5,round(statistics.median(v)/60,1))]
            for (line,a,b),v in sorted(times.items())]
-    metadata={"source":"Hamburger Verkehrsverbund GmbH","url":GTFS_URL,"license":"Datenlizenz Deutschland – Namensnennung – Version 2.0","licenseUrl":"https://www.govdata.de/dl-de/by-2-0","start":start.isoformat(),"end":end.isoformat(),"version":feed["feed_version"],"sha256":digest(path),"publishedStopNames":len({s["stop_name"] for s in stopinfo.values()}),"stationCount":len(stations),"lines":list(lines),"tripTemplates":sum(len(runs) for groups in patterns.values() for runs in groups.values()),"maxDepartureSeconds":max_departure}
+    metadata={"source":"Hamburger Verkehrsverbund GmbH","url":source_url,"published":published or start.isoformat(),"license":"Datenlizenz Deutschland – Namensnennung – Version 2.0","licenseUrl":"https://www.govdata.de/dl-de/by-2-0","start":start.isoformat(),"end":end.isoformat(),"version":feed["feed_version"],"sha256":digest(path),"publishedStopNames":len({s["stop_name"] for s in stopinfo.values()}),"stationCount":len(stations),"lines":list(lines),"tripTemplates":sum(len(runs) for groups in patterns.values() for runs in groups.values()),"maxDepartureSeconds":max_departure}
     dump("network.json",{"metadata":metadata,"stations":coords,"lines":lines,"edges":edges})
     dump("services.json",{"stationNames":stations,"days":[sorted(calendars[s]) for s in service_ids]})
-    for line,groups in sorted(patterns.items()):
-        dump("schedule-"+line+".json",[[dest,list(ss),list(offsets),list(pickups),list(overrides),sorted(runs)] for (dest,ss,offsets,pickups,overrides),runs in sorted(groups.items())])
+    dump("schedules.json",{line:[[dest,list(ss),list(offsets),list(pickups),list(overrides),sorted(runs)] for (dest,ss,offsets,pickups,overrides),runs in sorted(groups.items())] for line,groups in sorted(patterns.items())})
 
-def compile_ridership(files):
+def compile_ridership(files, source_url=RIDERSHIP_URL, year=2025, published=None):
     entries=[]
     for f in files:
         ws=openpyxl.load_workbook(f,read_only=True,data_only=True).active
@@ -134,7 +133,8 @@ def compile_ridership(files):
     totals=collections.defaultdict(lambda:[0,0])
     for line,station,b,a in entries:
         totals[(line,station)][0]+=b; totals[(line,station)][1]+=a
-    dump("ridership.json",{"metadata":{"source":"Freie und Hansestadt Hamburg","publisher":"Hamburger Verkehrsverbund GmbH","url":RIDERSHIP_URL,"license":"Datenlizenz Deutschland – Namensnennung – Version 2.0","licenseUrl":"https://www.govdata.de/dl-de/by-2-0","year":2025,"period":"Average weekday (Monday–Friday); S2 uses the period through August 2025 only","coverage":"Published rail station/line rows, extrapolated from automated passenger counts; not unique passengers or live occupancy. U3 Barmbek rows combined per source.","sha256":{f.name:digest(f) for f in files}},"rows":[{"line":line,"station":station,"boardings":b,"alightings":a} for (line,station),(b,a) in sorted(totals.items())]})
+    if not totals or len(totals)<100: raise ValueError("Incomplete passenger-count spreadsheet or changed schema")
+    dump("ridership.json",{"metadata":{"source":"Freie und Hansestadt Hamburg","publisher":"Hamburger Verkehrsverbund GmbH","url":source_url,"published":published or "2026-06-02","license":"Datenlizenz Deutschland – Namensnennung – Version 2.0","licenseUrl":"https://www.govdata.de/dl-de/by-2-0","year":year,"period":"Average weekday (Monday–Friday)"+("; S2 uses the period through August 2025 only" if year==2025 else ""),"coverage":"Published rail station/line rows, extrapolated from automated passenger counts; not unique passengers or live occupancy. U3 Barmbek rows combined per source.","sha256":{f.name:digest(f) for f in files}},"rows":[{"line":line,"station":station,"boardings":b,"alightings":a} for (line,station),(b,a) in sorted(totals.items())]})
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)

@@ -1,14 +1,6 @@
 import { STATIONS, networkMetadata } from "../core.js";
 import services from "../data/services.json";
-import scheduleS1 from "../data/schedule-S1.json";
-import scheduleS2 from "../data/schedule-S2.json";
-import scheduleS3 from "../data/schedule-S3.json";
-import scheduleS5 from "../data/schedule-S5.json";
-import scheduleS7 from "../data/schedule-S7.json";
-import scheduleU1 from "../data/schedule-U1.json";
-import scheduleU2 from "../data/schedule-U2.json";
-import scheduleU3 from "../data/schedule-U3.json";
-import scheduleU4 from "../data/schedule-U4.json";
+import scheduleData from "../data/schedules.json";
 import ridership from "../data/ridership.json";
 
 export class ServiceError extends Error {
@@ -18,7 +10,7 @@ export class ServiceError extends Error {
 export const ridershipMetadata = ridership.metadata;
 export const ridershipRows = ridership.rows;
 type Pattern = [destination:string, stops:number[], offsets:number[], pickups:number[], overrides:[number,string][], runs:[number,number][]];
-const schedules = {S1:scheduleS1,S2:scheduleS2,S3:scheduleS3,S5:scheduleS5,S7:scheduleS7,U1:scheduleU1,U2:scheduleU2,U3:scheduleU3,U4:scheduleU4} as unknown as Record<string,Pattern[]>;
+const schedules = scheduleData as unknown as Record<string,Pattern[]>;
 const serviceDays = services.days.map(days=>new Set(days));
 const DAY = 86400;
 const startDay = Date.parse(networkMetadata.start)/1000/DAY;

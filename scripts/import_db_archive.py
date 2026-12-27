@@ -37,7 +37,9 @@ def main(path,month):
    delay=max(0,(reported-planned).total_seconds()/60);g[2]+=1;g[3]+=int(delay<3);g[4]+=delay
    dow=(date.weekday()+1)%7;train_rows[line].append((date,dow,hour,delay))
    
- dates=sorted({k[0] for k in groups});cutoff=dt.date.fromisoformat(dates[max(1,int(len(dates)*.8))]); models={}
+ dates=sorted({k[0] for k in groups});
+ if len(dates)<20 or sum(g[0] for g in groups.values())<10000:raise ValueError("Archive coverage too sparse or schema changed")
+ cutoff=dt.date.fromisoformat(dates[max(1,int(len(dates)*.8))]); models={}
  for line, records in sorted(train_rows.items()):
   tr=[r for r in records if r[0]<cutoff];te=[r for r in records if r[0]>=cutoff]
   if len(tr)<100 or len(te)<30:continue
