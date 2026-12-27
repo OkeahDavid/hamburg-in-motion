@@ -30,6 +30,7 @@ npm start
 | Module | Implementation | Data |
 | --- | --- | --- |
 | Observatory | Network coverage and busiest published station-line pairs | Official open data |
+| [Train tracker](https://hamburg-in-motion.netlify.app/#tracker) | Animated railcar markers, line filters, follow mode and journey inspector on a geographic map | GTFS-derived scheduled position estimates (not GPS) |
 | Network map | Interactive OpenFreeMap basemap with Leaflet raster fallback, published HVV route shapes, line colours and scheduled departure board | HVV GTFS snapshot |
 | Passenger counts | Filterable 2025 weekday boarding and alighting counts | Published historical observations |
 | Reliability | Historical departure sample, monthly trend tracking, line/day/hour analytics and CSV export | Open DB archive or user-imported |
@@ -47,6 +48,8 @@ The project bundles compact, reproducible derivative rail datasets. No unofficia
 Both HVV datasets are published under the [Datenlizenz Deutschland – Namensnennung – Version 2.0](https://www.govdata.de/dl-de/by-2-0). The transformed JSON retains source links, license, attribution and original file SHA-256 checksums. See [data provenance](src/data/README.md) for reproduction instructions and limitations.
 
 The departure board respects GTFS calendar exceptions and after-midnight service times. It looks up actual **scheduled** rail trips for the requested Berlin date and time, not live arrivals; future schedules may have changed since publication. The network merges the central station's three names and the two Barmbek names into transfer hubs, averages their published platform coordinates, overlays simplified published GTFS route geometry on OpenFreeMap, and uses median directed running times in the reachability graph. Transfer and waiting times remain modeled; reachability is not a time-specific journey planner.
+
+The **train tracker** uses the current Europe/Berlin time and computes active trips from the same GTFS service calendar, including overnight services and calendar exceptions. Each directional shape is matched to its ordered platform stops; vehicles interpolate by distance along the shape between scheduled departure and arrival, remain stationary during published dwell times, and disappear at the end of their scheduled trip. These are estimated positions, not observed vehicles: delays, cancellations, rolling stock and GPS are not available. The map uses Leaflet with standard OpenStreetMap raster tiles; train positions are calculated locally with no additional service or API key. Both tracker datasets are refreshed with the network snapshot.
 
 ### Automated refresh (no credentials)
 
@@ -124,6 +127,8 @@ curl -s https://hamburg-in-motion.netlify.app/api/tool -H 'Content-Type: applica
 
 - `src/data/`: derived official open datasets and attribution
 - `scripts/import_open_data.py`: reproducible offline GTFS/XLSX importer
+- `scripts/import_tracker.py`: directional trip geometry, projected stops, dwell times and service instances
+- `src/services/tracker.js`, `src/tracker.js`: clock-based train-position interpolation and interactive tracker
 - `scripts/refresh_data.py`: automatic catalogue discovery, license/checksum checks and monthly history preservation
 - `src/core.ts`: typed network graph, sample generator, analytics and regression
 - `src/services/open-data.ts`: service-date timetable lookup and passenger counts
@@ -137,7 +142,7 @@ curl -s https://hamburg-in-motion.netlify.app/api/tool -H 'Content-Type: applica
 
 ## Deploy to Netlify
 
-Import the repository from GitHub and select `main`. The versioned `netlify.toml` supplies the build command, Node 22 runtime and static publish directory, while the TypeScript Netlify Function serves `/api/*` and `/mcp`. The bundled transport datasets are imported at build time; only map tiles are fetched from OpenFreeMap or OpenStreetMap by the browser.
+Import the repository from GitHub and select `main`. The versioned `netlify.toml` supplies the build command, Node 22 runtime and static publish directory, while the TypeScript Netlify Function serves `/api/*` and `/mcp`. The bundled transport datasets are imported at build time; the tracker loads its compact same-origin datasets when opened, and map tiles are fetched from OpenFreeMap or OpenStreetMap by the browser.
 
 - Build: `npm run build`
 - Publish: `dist/client`

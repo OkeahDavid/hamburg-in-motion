@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 import import_db_archive as db
 import import_open_data as hvv
 import import_rail_shapes as shapes
+import import_tracker as tracker
 
 OUT = Path(__file__).resolve().parents[1] / 'src/data'
 CKAN = 'https://suche.transparenz.hamburg.de'
@@ -136,7 +137,7 @@ def main(args):
         gtfs_items,rider_items=hvv_catalogues(today,args.catalogue)
         gtfs=choose_gtfs(gtfs_items,today)
         rider_year,rider=choose_ridership(rider_items,today)
-        gnew=source_url(gtfs)!=network['url']
+        gnew=source_url(gtfs)!=network['url'] or not all((OUT/f).exists() for f in ('tracker-paths.json','tracker-trips.json'))
         # CKAN's GTFS resource "hash" is sometimes just its byte length.
         gr=resource(gtfs,'ZIP')
         gnew=gnew or (network.get('resourceId') is not None and network['resourceId']!=gr['id']) or (not gtfs.get("mirror") and network.get("resourceModified") is not None and network["resourceModified"]!=gr.get("metadata_modified"))
@@ -158,7 +159,7 @@ def main(args):
         stage=Path(work)/'data';stage.mkdir()
         cache=args.download_dir or Path(work)/'downloads';cache.mkdir(parents=True,exist_ok=True)
         for f in OUT.glob('*.json'): shutil.copy2(f,stage/f.name)
-        hvv.OUT=stage;shapes.OUT=stage;db.OUT=stage/'db-archive.json'
+        hvv.OUT=stage;shapes.OUT=stage;tracker.OUT=stage;db.OUT=stage/'db-archive.json'
         if gnew:
             f=download(gr['url'],cache/Path(urllib.parse.urlsplit(gr['url']).path).name,gr.get('size'))
             hvv.compile_gtfs(f,source_url(gtfs),published(gtfs))
@@ -168,6 +169,7 @@ def main(args):
             n['metadata']['resourceModified']=None if gtfs.get('mirror') else gr.get('metadata_modified')
             dump(stage/'network.json',n)
             shapes.main(f)
+            tracker.main(f)
         elif gr and not gtfs.get('mirror') and network.get('resourceId')==gr['id'] and not network.get('resourceModified'):
             n=load(stage/'network.json');n['metadata']['resourceModified']=None if gtfs.get('mirror') else gr.get('metadata_modified');dump(stage/'network.json',n)
         if newrider:

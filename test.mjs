@@ -129,3 +129,47 @@ for (const mode of ["legacy", "modern"]) {
     } finally { await client.close(); }
   });
 }
+
+test("train tracker uses the same GTFS release, service calendar, shape and stop times",async()=>{
+  const {createTracker}=await import("./src/services/tracker.js");
+  const data=JSON.parse(await readFile("src/data/tracker-trips.json","utf8"));
+  const paths=JSON.parse(await readFile("src/data/tracker-paths.json","utf8"));
+  const services=JSON.parse(await readFile("src/data/services.json","utf8"));
+  assert.equal(data.metadata.sha256,network.metadata.sha256);
+  assert.equal(data.metadata.included+data.metadata.omitted,network.metadata.tripTemplates);
+  assert.ok(data.metadata.included>=network.metadata.tripTemplates*.97);
+  const tracker=createTracker(data,paths,services,network.metadata);
+  const now=new Date(sampleDate+"T11:00:00Z");
+  const a=tracker.frame(now),b=tracker.frame(new Date(+now+10000));
+  assert.equal(a.available,true);
+  assert.ok(a.vehicles.length>30);
+  assert.ok(new Set(a.vehicles.map(v=>v.line)).size>=6);
+  assert.equal(new Set(a.vehicles.map(v=>v.id)).size,a.vehicles.length);
+  for(const v of a.vehicles){
+    assert.ok(v.lat>53&&v.lat<54.5&&v.lon>8.5&&v.lon<11.5);
+    assert.ok(v.progress>=0&&v.progress<=1);
+    assert.ok(v.bearing>=0&&v.bearing<360);
+    assert.ok(v.stops.every((s,i)=>s.arrival<=s.departure&&(!i||s.arrival>=v.stops[i-1].departure)));
+  }
+  assert.ok(a.vehicles.some(v=>!v.stopped&&b.vehicles.some(w=>w.id===v.id&&Math.hypot(w.lat-v.lat,w.lon-v.lon)>.00001)));
+  assert.equal(tracker.frame(new Date("1900-01-01T12:00Z")).available,false);
+  assert.equal(tracker.frame(new Date("1900-01-01T12:00Z")).vehicles.length,0);
+  const overnight=tracker.frame(new Date(sampleDate+"T00:00:00+01:00"));
+  assert.ok(overnight.vehicles.some(v=>v.serviceDate<overnight.date));
+  assert.equal(await readFile("dist/client/tracker-trips.json","utf8"),await readFile("src/data/tracker-trips.json","utf8"));
+});
+
+test("tracker holds position during dwell and follows bends rather than straight lines",async()=>{
+  const {createTracker}=await import("./src/services/tracker.js");
+  const meta={sha256:"test",start:"2027-01-01",end:"2027-01-02"};
+  const data={metadata:{sha256:"test",maxEndSeconds:180},patterns:[["U3",0,"C",[0,1,2],[0,1112,1773],[[0,0],[60,90],[150,180]],[[0,0]]]]};
+  const tracker=createTracker(data,[[[10,53.55],[10,53.56],[10.01,53.56]]],{days:[[0]],stationNames:["A","B","C"]},meta);
+  const start=Date.parse("2026-12-31T23:00:00Z"),get=s=>tracker.frame(new Date(start+s*1000)).vehicles[0];
+  const a=get(30),b=get(65),c=get(85),d=get(120);
+  assert.equal(a.lon,10);assert.ok(a.lat>53.55&&a.lat<53.56);
+  assert.equal(b.stopped,true);assert.equal(c.stopped,true);assert.equal(b.station,"B");
+  assert.deepEqual([b.lon,b.lat],[c.lon,c.lat]);
+  assert.ok(d.lon>10&&d.lat===53.56);
+  assert.equal(get(180),undefined);
+  assert.equal(tracker.frame(new Date(start+86400000+30000)).vehicles.length,0);
+});

@@ -6,6 +6,8 @@ await mkdir("dist/client", { recursive: true });
 await Promise.all([
   copyFile("src/index.html", "dist/client/index.html"),
   copyFile("src/style.css", "dist/client/style.css"),
+  copyFile("src/data/tracker-paths.json", "dist/client/tracker-paths.json"),
+  copyFile("src/data/tracker-trips.json", "dist/client/tracker-trips.json"),
   cp("src/fonts", "dist/client/fonts", { recursive: true }),
   copyFile("node_modules/leaflet/dist/leaflet.css", "dist/client/leaflet.css"),
   cp("node_modules/leaflet/dist/images", "dist/client/images", { recursive: true }),
