@@ -19,12 +19,14 @@ function load(){
   return dataPromise;
 }
 export function trackerPage(){
-  return '<div class="radar-toolbar"><div class="radar-count"><strong id="radar-count">—</strong><span>Scheduled trains in service</span></div><div class="radar-time"><span class="radar-clock-label">HAMBURG TIME</span><strong id="radar-clock">—</strong></div><div class="radar-filter" aria-label="Filter rail lines">'+lineNames.map(l=>'<button class="line-chip '+l.toLowerCase()+'" data-radar-line="'+l+'" aria-pressed="true" style="background:'+color(l)+'">'+l+'</button>').join("")+'</div></div><div class="radar-layout"><section class="radar-map-panel"><div class="radar-map-wrap"><div id="radar-map" aria-label="Animated timetable-based train positions"></div><div class="radar-map-label"><span class="radar-indicator"></span> Scheduled estimates <span class="radar-map-divider">·</span> <span>Not GPS</span></div><button id="radar-fit" class="radar-fit" type="button" title="Show the full rail network">Full network</button><div id="radar-loading" class="radar-loading" role="status">Loading train positions…</div></div><div class="radar-map-footer"><span>Choose a train marker to view its journey.</span><span>Hamburger Verkehrsverbund GmbH · <a target="_blank" rel="noopener" href="'+esc(networkMetadata.url)+'">Timetable source</a></span></div></section><aside class="radar-sidebar"><div id="radar-inspector"></div><div class="radar-list-head"><h2>Trains in service</h2><span id="radar-visible">—</span></div><div class="radar-search"><input id="radar-search" type="search" placeholder="Find line, station or destination" aria-label="Find a train"></div><div id="radar-list" class="radar-list" aria-label="Scheduled trains"></div></aside></div><p class="radar-note">Positions move with the current Hamburg clock using published arrival and departure times and directional rail shapes. Delays, cancellations and actual vehicle locations are not available. Timetable valid '+esc(networkMetadata.start)+' to '+esc(networkMetadata.end)+'.</p>';
+  return '<div class="radar-toolbar"><div class="radar-count"><strong id="radar-count">—</strong><span>Scheduled trains in service</span></div><div class="radar-time"><span class="radar-clock-label">HAMBURG TIME</span><strong id="radar-clock">—</strong></div><div class="radar-filter" aria-label="Filter rail lines">'+lineNames.map(l=>'<button class="line-chip '+l.toLowerCase()+'" data-radar-line="'+l+'" aria-pressed="true" style="background:'+color(l)+'">'+l+'</button>').join("")+'</div></div><div class="radar-layout"><section class="radar-map-panel"><div class="radar-map-wrap"><div id="radar-map" aria-label="Animated timetable-based train positions"></div><div class="radar-map-label"><span class="radar-indicator"></span> Scheduled estimates <span class="radar-map-divider">·</span> <span>Not GPS</span></div><button id="radar-fit" class="radar-fit" type="button" title="Show the full rail network">Full network</button><div id="radar-mobile-card" class="radar-mobile-card" hidden></div><div id="radar-loading" class="radar-loading" role="status">Loading train positions…</div></div><div class="radar-map-footer"><span>Choose a train marker to view its journey.</span><span>Hamburger Verkehrsverbund GmbH · <a target="_blank" rel="noopener" href="'+esc(networkMetadata.url)+'">Timetable source</a></span></div></section><aside class="radar-sidebar"><div id="radar-inspector"></div><div class="radar-list-head"><h2>Trains in service</h2><span id="radar-visible">—</span></div><div class="radar-search"><input id="radar-search" type="search" placeholder="Find line, station or destination" aria-label="Find a train"></div><div id="radar-list" class="radar-list" aria-label="Scheduled trains"></div></aside></div><p class="radar-note">Positions move with the current Hamburg clock using published arrival and departure times and directional rail shapes. Delays, cancellations and actual vehicle locations are not available. Timetable valid '+esc(networkMetadata.start)+' to '+esc(networkMetadata.end)+'.</p>';
 }
 export function mountTracker(root){
   const $=s=>root.querySelector(s),active=new Set(lineNames),markers=new Map();
   let disposed=false,tracker=null,frame=null,selected=null,following=false,filter="",listSignature="",detailsSignature="",raf,lastDraw=0;
-  const map=L.map($("#radar-map"),{zoomControl:true,attributionControl:true,minZoom:9,maxZoom:18,preferCanvas:true}).setView([53.557,10.015],11);
+  const mobile=()=>window.matchMedia("(max-width: 800px)").matches;
+  const scrollToMap=()=>{if(mobile())$(".radar-map-wrap").scrollIntoView({block:"start",behavior:"auto"})};
+  const map=L.map($("#radar-map"),{zoomControl:true,attributionControl:true,minZoom:8,maxZoom:18,preferCanvas:true,scrollWheelZoom:false}).setView([53.557,10.015],11);
   map.attributionControl.setPrefix(false);
   const tiles=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',className:"radar-tiles"}).addTo(map);
   const railLayer=L.layerGroup().addTo(map),stationLayer=L.layerGroup().addTo(map),vehicleLayer=L.layerGroup().addTo(map),routeLayer=L.layerGroup().addTo(map);
@@ -55,24 +57,30 @@ export function mountTracker(root){
   });
   $("#radar-fit").onclick=()=>{following=false;detailsSignature="";map.fitBounds(mapBounds,{padding:[22,22]})};
   $("#radar-search").oninput=e=>{filter=e.target.value.toLowerCase().trim();listSignature="";if(frame)draw(frame,true)};
-  const trainIcon=v=>L.divIcon({className:"radar-marker",iconSize:[37,30],iconAnchor:[18,15],html:'<div class="radar-train" style="--train-color:'+color(v.line)+'"><span class="train-front"><i></i><i></i></span><b>'+v.line+'</b><span class="train-direction" style="transform:rotate('+v.bearing+'deg)"></span></div>'});
+  const trainIcon=v=>L.divIcon({className:"radar-marker",iconSize:[44,44],iconAnchor:[22,22],html:'<div class="radar-train" style="--train-color:'+color(v.line)+'"><span class="train-front"><i></i><i></i></span><b>'+v.line+'</b><span class="train-direction" style="transform:rotate('+v.bearing+'deg)"></span></div>'});
   function select(id,zoom=false){
     selected=id;following=false;detailsSignature="";listSignature="";routeLayer.clearLayers();
     if(!frame)return;
     const v=frame.vehicles.find(v=>v.id===id);
     if(v){if(zoom)map.setView([v.lat,v.lon],Math.max(map.getZoom(),13),{animate:true});L.polyline(tracker.paths[v.shape].map(([x,y])=>[y,x]),{color:color(v.line),weight:5,opacity:.85,interactive:false}).addTo(routeLayer)}
-    draw(frame,true);
+    draw(frame,true);if(zoom)scrollToMap();
   }
   function renderDetails(v){
     const signature=v?[v.id,v.index,v.stopped,following].join(":"):"none";
-    const p=$("#radar-inspector");
+    const p=$("#radar-inspector"),mobileCard=$("#radar-mobile-card");
     if(signature===detailsSignature)return;
     detailsSignature=signature;
-    if(!v){p.innerHTML='<div class="radar-empty"><span class="radar-empty-icon" aria-hidden="true">↗</span><h2>Follow a train</h2><p>Select a marker or a train in the list to see its route, next stop and scheduled arrival.</p></div>';return}
+    if(!v){mobileCard.hidden=true;mobileCard.replaceChildren();p.innerHTML='<div class="radar-empty"><span class="radar-empty-icon" aria-hidden="true">↗</span><h2>Follow a train</h2><p>Select a marker or a train in the list to see its route, next stop and scheduled arrival.</p></div>';return}
     const start=Math.max(0,v.index-1),end=Math.min(v.stops.length,v.index+5);
     p.innerHTML='<div class="radar-detail"><div class="radar-detail-top">'+chip(v.line)+'<button class="radar-close" aria-label="Deselect train">×</button></div><h2>'+esc(v.destination)+'</h2><p class="radar-origin">'+esc(v.origin)+' → '+esc(v.terminal)+'</p><div class="radar-status"><span>'+ (v.stopped?'At station':'Next stop')+'</span><strong>'+esc(v.nextStation)+'</strong><span>'+(v.stopped?'Departs ':'Arrives ')+time.format(v.stopped?v.nextDeparture:v.nextArrival)+' · scheduled</span></div><div class="radar-progress"><span style="width:'+Math.round(v.progress*100)+'%;background:'+color(v.line)+'"></span></div><div class="radar-journey" style="--journey-color:'+color(v.line)+'">'+v.stops.slice(start,end).map((s,i)=>'<div class="radar-stop '+(start+i<v.index?'passed':start+i===v.nextIndex?'current':'')+'"><i></i><span>'+esc(s.name)+'</span><time>'+time.format(s.arrival)+'</time></div>').join("")+'</div><button class="outline radar-follow">'+(following?'Stop following':'Follow on map')+'</button></div>';
+    const toggleFollowing=()=>{following=!following;detailsSignature="";const current=frame?.vehicles.find(x=>x.id===selected)||v;if(following){map.setView([current.lat,current.lon],Math.max(12,map.getZoom()));scrollToMap()}draw(frame,true)};
     p.querySelector(".radar-close").onclick=()=>select(null);
-    p.querySelector(".radar-follow").onclick=()=>{following=!following;detailsSignature="";if(following)map.setView([v.lat,v.lon],Math.max(12,map.getZoom()));draw(frame,true)};
+    p.querySelector(".radar-follow").onclick=toggleFollowing;
+    mobileCard.hidden=false;
+    mobileCard.innerHTML='<div class="radar-mobile-train">'+chip(v.line)+'<div><strong>'+esc(v.destination)+'</strong><span>'+(v.stopped?'At ':'Next: ')+esc(v.nextStation)+'</span></div><button type="button" class="radar-mobile-close" aria-label="Deselect train">×</button></div><div class="radar-mobile-actions"><button type="button" class="outline radar-mobile-details">Journey details</button><button type="button" class="primary radar-mobile-follow">'+(following?'Stop following':'Follow train')+'</button></div>';
+    mobileCard.querySelector(".radar-mobile-close").onclick=()=>select(null);
+    mobileCard.querySelector(".radar-mobile-follow").onclick=toggleFollowing;
+    mobileCard.querySelector(".radar-mobile-details").onclick=()=>p.scrollIntoView({block:"start",behavior:"auto"});
   }
   function draw(f,force=false){
     if(disposed)return;

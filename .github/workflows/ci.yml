@@ -16,3 +16,20 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node --check src/app.js
+      - name: Install browser test runner
+        run: npm install --no-save --package-lock=false playwright@1.58.2
+      - name: Test mobile and desktop layouts in Chromium
+        run: |
+          if command -v google-chrome >/dev/null; then
+            RESPONSIVE_CHROME_CHANNEL=chrome node scripts/test-responsive.mjs
+          else
+            npx playwright install --with-deps chromium
+            node scripts/test-responsive.mjs
+          fi
+      - name: Upload responsive screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: responsive-screenshots
+          path: responsive-screenshots/
+          if-no-files-found: ignore
