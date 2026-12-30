@@ -8,7 +8,7 @@
     "start": "node dist/server/start.js",
     "dev": "npm run build && npm start",
     "typecheck": "tsc --noEmit",
-    "test": "npm run typecheck && npm run build && node --test test.mjs"
+    "test": "npm run typecheck && npm run build && node --test test.mjs scripts/test-metrics.mjs"
   },
   "description": "Hamburg transit observatory with open timetables, passenger counts, experimental prediction, reachability and MCP.",
   "engines": {

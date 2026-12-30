@@ -38,6 +38,8 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). Run `npm test` to validate the application.
 
+The production site optionally forwards minimal usage analytics to [Metrics Hub](https://github.com/OkeahDavid/Metrics-hub) via a same-origin Netlify function. Configure the production-only `METRICS_HUB_TRACKING_KEY` secret in Netlify to enable it. No analytics credentials are needed locally; browser privacy signals are respected and session IDs are held in memory only.
+
 ## MCP integration
 
 Connect a compatible MCP client via Streamable HTTP:
